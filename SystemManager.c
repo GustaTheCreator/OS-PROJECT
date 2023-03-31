@@ -4,19 +4,19 @@
 #include "includes.h"
 #include "Funcoes.c"
 
-//lê e valida as informações do Config File e arranca o sistema
+//reads and validates config file and starts the system
 
-//$ home_iot {ficheiro de configuração}
+//$ home_iot {config_file}
 
 int home_iot(int argc, char *argv[]) {
     writelog("HOME_IOT SIMULATOR STARTING\n")
-    //verifica o número de argumentos
+    //validates number of arguments
     if (argc != 2) {
         errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
     
-    //abre o ficheiro de configuração
+    //open config file
     FILE *f = fopen(argv[1], "r");
     if (f == NULL){
         errorlog("ERROR OPENING CONFIG FILE\n");
@@ -31,7 +31,7 @@ int home_iot(int argc, char *argv[]) {
     //linha 4: max sensors - numero maximo de sensores que podem ser usados (>=1)
     //linha 5: max alerts - numero maximo de alertas que podem estar registados (>=0)
 
-    //lê o ficheiro de configuração
+    //reads config file
     config c;
     fscanf(f, "%d", &c.queue_size);
     fscanf(f, "%d", &c.n_workers);
@@ -39,24 +39,24 @@ int home_iot(int argc, char *argv[]) {
     fscanf(f, "%d", &c.max_sensors);
     fscanf(f, "%d", &c.max_alerts);
 
-    //verifica se os valores lidos são válidos
+    //validates config file
     if (c.queue_size < 1 || c.n_workers < 1 || c.max_keys < 1 || c.max_sensors < 1 || c.max_alerts < 0){
         errorlog("INVALID CONFIG FILE\n");
         fclose(f);
         exit(1);
     }
 
-    //fecha o ficheiro de configuração
+    //close config file
     fclose(f);
 
-    //cria a shared memory
+    //creates shared memory
     int shmid = shmget(IPC_PRIVATE, sizeof(shared_memory), IPC_CREAT | 0666);
     if (shmid == -1){
         errorlog("ERROR CREATING SHARED MEMORY\n");
         exit(1);
     }
 
-    //associa a shared memory ao processo
+    //attaches the shared memory
     shared_memory *shm = shmat(shmid, NULL, 0);
     if (shm == (void *) -1){
         errorlog("ERROR ATTACHING SHARED MEMORY\n");
@@ -64,7 +64,7 @@ int home_iot(int argc, char *argv[]) {
         exit(1);
     }
 
-    //init semaphores
+    //initialize semaphores
     sem_init(&shm->semaphore, 1, 1);ç
     if(sem_init(&shm->semaphore, 1, 1) == -1){
         errorlog("ERROR INITIALIZING SEMAPHORE\n");
@@ -73,7 +73,7 @@ int home_iot(int argc, char *argv[]) {
         exit(1);
     }
     
-    //init mutex
+    //initialize mutex
     pthread_mutex_init(&shm->mutex, NULL);
     if(pthread_mutex_init(&shm->mutex, NULL) != 0){
         errorlog("ERROR INITIALIZING MUTEX\n");
@@ -83,7 +83,7 @@ int home_iot(int argc, char *argv[]) {
         exit(1);
     }
     
-    //init condition variables
+    //initialize condition variables
     pthread_cond_init(&shm->cond, NULL);
     if(pthread_cond_init(&shm->cond, NULL) != 0){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
@@ -94,7 +94,7 @@ int home_iot(int argc, char *argv[]) {
         exit(1);
     }
 
-    //init threads
+    //initialize threads
     pthread_t threads[3]; //dispatcher, sensor reader, console reader
 
     if(pthread_create(&threads[0], NULL, (void *)dispatcher, (void *)shm) != 0){
@@ -133,13 +133,13 @@ int home_iot(int argc, char *argv[]) {
     }
     writelog("CONSOLE READER THREAD CREATED\n");
 
-    //init alerts watcher
+    //initialize alerts watcher
     if(fork() == 0){
         alerts_watcher();
     }
     writelog("ALERTS_WATCHER PROCESS CREATED\n");
 
-    //init workers
+    //initialize workers
     for (int i = 0; i < c.n_workers; i++){
         if(fork() == 0){
             worker();
