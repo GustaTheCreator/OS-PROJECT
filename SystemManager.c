@@ -24,13 +24,6 @@ int home_iot(int argc, char *argv[]) {
         exit(1);
     }
 
-    //estrutura do ficheiro de configuração
-    //linha 1: queue_size - numero de slots na fila internal queue, para o dispatcher, o sensor reader e o console reader (>=1)
-    //linha 2: n workers - numero de processos worker (>=1)
-    //linha 3: max keys - numero maximo de chaves que podem ser armazenadas na memoria partilhada (>=1)
-    //linha 4: max sensors - numero maximo de sensores que podem ser usados (>=1)
-    //linha 5: max alerts - numero maximo de alertas que podem estar registados (>=0)
-
     //reads config file
     config c;
     fscanf(f, "%d", &c.queue_size);
@@ -65,8 +58,8 @@ int home_iot(int argc, char *argv[]) {
     }
 
     //initialize semaphores
-    sem_init(&shm->semaphore, 1, 1);ç
-    if(sem_init(&shm->semaphore, 1, 1) == -1){
+    sem_init(&shm->semaphore, 1, 1);
+    if(sem_init(&shm->semaphore, 1, 1) != 0){
         errorlog("ERROR INITIALIZING SEMAPHORE\n");
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);

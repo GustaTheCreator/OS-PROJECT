@@ -9,15 +9,6 @@ int main(int argc, char *argv[]){
         printf("Número de argumentos inválido\n");
         exit(1);
     }
-
-    //menu com as opções do utilizador
-    //exit - sai do user console
-    //stats - apresenta estatisticas referentes aos dados enviados pelos sensores
-    //reset - limpa todas as estatisticas calculadas até ao momento pelo sistema (relativa a todos os sensores, criados por qualquer user console)
-    //sensors - lista todos os sensors que eniaram dados ao sistema
-    //add_alert [id] [chave] [minimo] [maximo] - adiciona uma nova regra de alerta ao sistema
-    //remove_alert [id] - remove uma regra de alerta do sistema
-    //list_alerts - lista todas as regras que existem no sistema
     printf("exit - sai do user console\n");
     printf("stats - apresenta estatisticas referentes aos dados enviados pelos sensores\n");
     printf("reset - limpa todas as estatisticas calculadas até ao momento pelo sistema (relativa a todos os sensores, criados por qualquer user console)\n");
@@ -99,5 +90,9 @@ int main(int argc, char *argv[]){
             printf("Opção inválida\n");
         }
     }
+    free(option);
+    free(id);
+    free(key);
+    //termina o programa
     return 0;
 }
