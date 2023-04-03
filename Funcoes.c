@@ -12,8 +12,11 @@ void writelog(char *msg) {
     }
     //escreve a mensagem no ficheiro de log
     time_t current_time;
-    time(&current_time);
-    char *time_str = ctime(&current_time);
+    struct tm *time_info;
+    char time_str[9];
+    current_time = time(NULL);
+    time_info = localtime(&current_time);
+    strftime(time_str, 9, "%H:%M:%S", time_info);
     printf("%s %s", time_str, msg);
     fprintf(f, "%s %s", time_str, msg);
     //fecha o ficheiro de log
@@ -41,10 +44,12 @@ void handle_sigtstp(int signum) {
 }
 
 int worker(){
-    
+    return 0;
 }
 
 int alertswatcher(){
-    
+    return 0;
 }
-
+void ConsoleReader(){}
+void Dispatcher(){}
+void SensorReader(){}

@@ -12,6 +12,9 @@
 #include <signal.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#include <time.h>
 
 #define MAX 32
 #define MIN 3
@@ -33,7 +36,7 @@ typedef struct Sensor {
 } sensor_struct;
 
 typedef struct shared_memory {
-    sem_t sem;
+    sem_t semaphore;
     pthread_mutex_t mutex;
     pthread_cond_t cond;
 } shared_memory;
@@ -53,4 +56,6 @@ void handle_sigtstp(int signum);
 int worker();
 int alertswatcher();
 int sensor(int argc, char *argv[]);
-
+void ConsoleReader();
+void Dispatcher();
+void SensorReader();
