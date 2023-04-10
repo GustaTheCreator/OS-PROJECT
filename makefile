@@ -1,17 +1,40 @@
-CC = gcc
-CFLAGS = -Wall
+OBJS = Sensor.o UserConsole.o Home_iot.o Funcoes.o
+OUT	 = Sensor,UserConsole,Home_iot
 
-SRC = home_iot.c funcoes.c
+OBJS0	= Sensor.o Funcoes.o
+SOURCE0	= Sensor.c Funcoes.c
+OUT0	= Sensor
 
-OBJ = $(SRC:.c=.o)
+OBJS1	= UserConsole.o Funcoes.o
+SOURCE1	= UserConsole.c Funcoes.c
+OUT1	= UserConsole
 
-TARGET = home_iot
+OBJS2	= Home_iot.o Funcoes.o
+SOURCE2	= Home_iot.c Funcoes.c
+OUT2	= Home_iot
 
-all: $(TARGET)
+CC    = gcc
+FLAGS = -g -c -Wall
 
-$(TARGET): $(OBJ)
-	$(CC) $(CFLAGS) $(OBJ) -o $(TARGET) -pthread
+all: Sensor UserConsole Home_iot
 
-%.o: %.c
-	$(CC) $(CFLAGS) -c $< -o $@
+Sensor: $(OBJS0) 
+	$(CC) -g $(OBJS0) -o $(OUT0) -pthread
 
+UserConsole: $(OBJS1)
+	$(CC) -g $(OBJS1) -o $(OUT1) -pthread
+
+Home_iot: $(OBJS2)
+	$(CC) -g $(OBJS2) -o $(OUT2) -pthread
+
+Sensor.o: Sensor.c
+	$(CC) $(FLAGS) Sensor.c 
+
+UserConsole.o: UserConsole.c
+	$(CC) $(FLAGS) UserConsole.c
+
+Home_iot.o: Home_iot.c
+	$(CC) $(FLAGS) Home_iot.c 
+
+Funcoes.o: Funcoes.c
+	$(CC) $(FLAGS) Funcoes.c

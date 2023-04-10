@@ -3,6 +3,16 @@
 
 #include "includes.h"
 
+void line() {
+    FILE *f = fopen("log.txt", "a");
+    if (f == NULL) {
+        printf("Erro ao abrir o ficheiro de log\n");
+        exit(1);
+    }
+    fprintf(f, "---------------------------------------------------------------------------\n");
+    fclose(f);
+}
+
 void writelog(char *msg) {
     //abre o ficheiro de log para escrita
     FILE *f = fopen("log.txt", "a");
@@ -44,11 +54,11 @@ void handle_sigtstp(int signum) {
 }
 
 int worker(){
-    return 0;
+    exit(0);
 }
 
 int alertswatcher(){
-    return 0;
+    exit(0);
 }
 void ConsoleReader(){}
 void Dispatcher(){}

@@ -7,8 +7,11 @@
 
 //$ home_iot {config_file}
 
-int main(int argc, char *argv[]) {
+int main(int argc, char *argv[]){
+    line();
+    
     writelog("HOME_IOT SIMULATOR STARTING\n");
+
     //validates number of arguments
     if (argc != 2) {
         errorlog("INVALID NUMBER OF ARGUMENTS\n");
@@ -57,8 +60,8 @@ int main(int argc, char *argv[]) {
     }
 
     //initialize semaphores
-    sem_init(&shm->semaphore, 1, 1);
-    if(sem_init(&shm->semaphore, 1, 1) != 0){
+    sem_init(&shm->semaphore, 0, 1);
+    if(sem_init(&shm->semaphore, 0, 1) != 0){
         errorlog("ERROR INITIALIZING SEMAPHORE\n");
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
@@ -126,19 +129,17 @@ int main(int argc, char *argv[]) {
     writelog("CONSOLE READER THREAD CREATED\n");
 
     //initialize workers
+    char str[100];
     for (int i = 0; i < c.n_workers; i++){
         pid_t pid = fork();
         if(pid == 0){
             worker();
         }
         else if(pid > 0){
-            char str[10];
-            sprintf(str, "%d", (i+1));
-            char* string = strcat("WORKER ", str);
-            strcat(string, " PROCESS CREATED\n");
-            writelog(string);
+            sprintf(str, "WORKER PROCESS %d CREATED\n", i+1);
+            writelog(str);
         }
-        else if (pid < 0){
+        else if (pid < 0) {
             errorlog("ERROR CREATING WORKER PROCESS\n");
             pthread_cancel(threads[0]);
             pthread_cancel(threads[1]);
@@ -163,7 +164,7 @@ int main(int argc, char *argv[]) {
     else if(pid > 0){
         writelog("ALERTS WATCHER PROCESS CREATED\n");
     }
-    else if (pid < 0){
+    else if (pid < 0) {
         errorlog("ERROR CREATING ALERTS WATCHER PROCESS\n");
         pthread_cancel(threads[0]);
         pthread_cancel(threads[1]);
@@ -188,9 +189,8 @@ int main(int argc, char *argv[]) {
     for (int i = 0; i < c.n_workers; i++){
         wait(NULL);
     }
-
     //wait for alerts watcher
-    wait(NULL);
+    waitpid(pid, NULL, 0);
 
     //exit system
     pthread_cond_destroy(&shm->cond);
@@ -199,5 +199,6 @@ int main(int argc, char *argv[]) {
     shmdt(shm);
     shmctl(shmid, IPC_RMID, NULL);
     writelog("HOME_IOT SIMULATOR CLOSING\n");
+    line();
     return 0;
 }

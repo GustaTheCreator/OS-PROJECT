@@ -48,14 +48,13 @@ typedef struct alert {
     int max;
 } alert;
 
-int home_iot(int argc, char *argv[]);
+void line();
 void writelog(char *msg);
 void errorlog(char *msg);
 void handle_sigint(int signum);
 void handle_sigtstp(int signum);
 int worker();
 int alertswatcher();
-int sensor(int argc, char *argv[]);
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
