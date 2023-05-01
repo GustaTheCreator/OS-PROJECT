@@ -4,11 +4,15 @@
 #include "includes.h"
 
 int main(int argc, char *argv[]){
+    writelog("USER CONSOLE REQUEST\n");
     //verifica o número de argumentos
     if (argc != 2) {
-        printf("Número de argumentos inválido\n");
+        errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
+    char *log = malloc(sizeof(char) * 100);
+    sprintf(log, "USER CONSOLE %s\n", argv[1]);
+    writelog(log);
     printf("\n                                     exit - sai do user console\n");
     printf("                                    stats - apresenta estatisticas referentes aos dados enviados pelos sensores\n");
     printf("                                    reset - limpa todas as estatisticas\n");
@@ -20,47 +24,52 @@ int main(int argc, char *argv[]){
 
     //o id de um alerto é um código alfanuméiro com um tamanho mínimo de 3 caracteres e máximo de 32 caracteres
     //os campos min e max são números inteiros e correspondem ao intervalo de valores aceitável para a chave
-    char *id = malloc(sizeof(char) * 32);
-    char *key = malloc(sizeof(char) * 32);
+    char *id = malloc(sizeof(char) * 33);
+    char *key = malloc(sizeof(char) * 33);
     int min, max;
     while(1){
         printf("> ");
         scanf("%s", option);
         if (strcmp(option, "stats") == 0){
+            writelog("USER CONSOLE STATS REQUEST\n");
             //apresenta estatisticas referentes aos dados enviados pelos sensores
             //envia a mensagem para o dispatcher
             //o dispatcher envia a mensagem para o sensor reader
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console apresenta as estatisticas
-            printf("Estatisticas\n");
+            writelog("USER CONSOLE STATS RESPONSE\n");
         }
         else if (strcmp(option, "exit") == 0){
+            writelog("USER CONSOLE EXIT\n");
             break;
         }
         else if (strcmp(option, "reset") == 0){
+            writelog("USER CONSOLE RESET REQUEST\n");
             //limpa todas as estatisticas calculadas até ao momento pelo sistema (relativa a todos os sensores, criados por qualquer user console)
             //envia a mensagem para o dispatcher
             //o dispatcher envia a mensagem para o sensor reader
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console limpa as estatisticas
-            printf("Estatisticas limpas com sucesso\n");
+            writelog("USER CONSOLE RESET RESPONSE\n");
         }
         else if (strcmp(option, "sensors") == 0){
+            writelog("USER CONSOLE SENSORS REQUEST\n");
             //lista todos os sensors que eniaram dados ao sistema
             //envia a mensagem para o dispatcher
             //o dispatcher envia a mensagem para o sensor reader
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console apresenta a lista de sensores
-            printf("Lista de sensores\n");
+            writelog("USER CONSOLE SENSORS RESPONSE\n");
         }
         else if (strcmp(option, "add_alert") == 0){
+            writelog("USER CONSOLE ADD ALERT REQUEST\n");
             // adiciona uma nova regra de alerta ao sistema
             // verifica o número de argumentos
             if (argc != 6) {
-                printf("Número de argumentos inválido\n");
+                errorlog("INVALID NUMBER OF ARGUMENTS\n");
                 //limpa o buffer
                 while ((getchar()) != '\n');
                 continue;
@@ -73,7 +82,7 @@ int main(int argc, char *argv[]){
                 // o user console adiciona a regra de alerta
                 scanf("%s",id);
                 if (strlen(id) < 3 || strlen(id) > 32){
-                    printf("O id deve ter entre 3 e 32 caracteres\n");
+                    errorlog("INVALID ID\n");
                     //limpa o buffer
                     while ((getchar()) != '\n');
                     continue;
@@ -82,19 +91,20 @@ int main(int argc, char *argv[]){
                 scanf("%d",&min);
                 scanf("%d",&max);
                 if(min > max){
-                    printf("O valor minimo deve ser menor que o valor maximo\n");
+                    errorlog("INVALID MIN AND MAX\n");
                     //limpa o buffer
                     while ((getchar()) != '\n');
                     continue;
                 }
-                printf("Regra de alerta adicionada com sucesso\n");
+                writelog("USER CONSOLE ADD ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
         else if (strcmp(option, "remove_alert") == 0){
+            writelog("USER CONSOLE REMOVE ALERT REQUEST\n");
             //remove uma regra de alerta do sistema
             //verifica o número de argumentos
             if (argc != 3) {
-                printf("Número de argumentos inválido\n");
+                errorlog("INVALID NUMBER OF ARGUMENTS\n");
                 //limpa o buffer
                 while ((getchar()) != '\n');
                 continue;
@@ -106,20 +116,21 @@ int main(int argc, char *argv[]){
                 //o console reader envia a mensagem para o user console
                 //o user console remove a regra de alerta
                 scanf("%s",id);
-                printf("Regra de alerta removida com sucesso\n");
+                writelog("USER CONSOLE REMOVE ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
         else if (strcmp(option, "list_alerts") == 0){
+            writelog("USER CONSOLE LIST ALERTS REQUEST\n");
             //lista todas as regras que existem no sistema
             //envia a mensagem para o dispatcher
             //o dispatcher envia a mensagem para o sensor reader
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console apresenta a lista de regras de alerta
-            printf("Lista de regras de alerta\n");
-        }
+            writelog("USER CONSOLE LIST ALERTS RESPONSE\n");
+            }
         else{
-            printf("Opção inválida\n");
+            errorlog("INVALID OPTION\n");
         }
     }
     free(option);

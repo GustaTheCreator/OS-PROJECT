@@ -8,7 +8,7 @@
 int main(int argc, char *argv[]) {
     //verifica o número de argumentos
     if (argc != 6) {
-        printf("Número de argumentos inválido\n");
+        errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
 
@@ -23,7 +23,7 @@ int main(int argc, char *argv[]) {
     //serve para identificar o tipo de informação que está a ser enviada
     //vai ser usada para agrupar os dados na memoria partilhada
     if (strlen(s.chave) < MIN || strlen(s.chave) > MAX){
-        printf("A chave tem de ter entre 3 e 32 caracteres\n");
+        errorlog("INVALID KEY\n");
         exit(1);
     }
 
@@ -31,23 +31,23 @@ int main(int argc, char *argv[]) {
     char* validos = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
     for (int i = 0; i < strlen(s.chave); i++){
         if (strchr(validos, s.chave[i]) == NULL){
-            printf("A chave tem de ter apenas caracteres alfanumericos e _\n");
+            errorlog("INVALID KEY\n");
             exit(1);
         }
     }
 
     //o valor minimo tem de ser menor que o valor maximo
     if (s.minimo >= s.max){
-        printf("O valor minimo tem de ser menor que o valor maximo\n");
+        errorlog("INVALID MIN AND MAX VALUES\n");
         exit(1);
     }
 
     //o intervalo entre envios tem de ser maior ou igual a 0
     if (s.segundos < 0){
-        printf("O intervalo entre envios tem de ser maior ou igual a 0\n");
+        errorlog("INVALID INTERVAL\n");
         exit(1);
     }
 
-    printf("Sensor %s criado com sucesso\n", s.sensor_id);
+    writelog("SENSOR STARTING\n");
     return 0;
 }

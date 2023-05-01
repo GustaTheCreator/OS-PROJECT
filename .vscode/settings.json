@@ -1,8 +1,3 @@
 {
-    "C_Cpp.errorSquiggles": "disabled",
-    "files.associations": {
-        "*.m": "matlab",
-        "*.c": "c",
-        "stdio.h": "c"
-    }
+    "C_Cpp.errorSquiggles": "disabled"
 }

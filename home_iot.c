@@ -60,7 +60,7 @@ int main(int argc, char *argv[]){
     }
 
     //initialize semaphores
-    sem_init(&shm->semaphore, 0, 1);
+    //sem_init(&shm->semaphore, 0, 1);
     if(sem_init(&shm->semaphore, 0, 1) != 0){
         errorlog("ERROR INITIALIZING SEMAPHORE\n");
         shmdt(shm);

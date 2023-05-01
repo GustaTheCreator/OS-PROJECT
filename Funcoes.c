@@ -3,10 +3,13 @@
 
 #include "includes.h"
 
+//mutex para o ficheiro de log
+pthread_mutex_t mutex_log = PTHREAD_MUTEX_INITIALIZER;
+
 void line() {
     FILE *f = fopen("log.txt", "a");
     if (f == NULL) {
-        printf("Erro ao abrir o ficheiro de log\n");
+        printf("ERROR OPENING LOG FILE\n");
         exit(1);
     }
     fprintf(f, "---------------------------------------------------------------------------\n");
@@ -14,10 +17,13 @@ void line() {
 }
 
 void writelog(char *msg) {
+    //bloqueia o mutex para escrever no ficheiro de log
+    pthread_mutex_lock(&mutex_log);
     //abre o ficheiro de log para escrita
     FILE *f = fopen("log.txt", "a");
     if (f == NULL) {
-        printf("Erro ao abrir o ficheiro de log\n");
+        printf("ERROR OPENING LOG FILE\n");
+        pthread_mutex_unlock(&mutex_log);
         exit(1);
     }
     //escreve a mensagem no ficheiro de log
@@ -31,6 +37,8 @@ void writelog(char *msg) {
     fprintf(f, "%s %s", time_str, msg);
     //fecha o ficheiro de log
     fclose(f);
+    //desbloqueia o mutex
+    pthread_mutex_unlock(&mutex_log);
 }
 
 void errorlog(char *msg){
@@ -51,6 +59,7 @@ void handle_sigtstp(int signum) {
     //lê o número de mensagens enviadas
     //fecha o ficheiro
     //apresenta o número de mensagens enviadas
+    exit(0);
 }
 
 int worker(){
