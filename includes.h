@@ -35,6 +35,7 @@ typedef struct Sensor {
     int max;
 } sensor_struct;
 
+
 typedef struct shared_memory {
     sem_t semaphore;
     pthread_mutex_t mutex;

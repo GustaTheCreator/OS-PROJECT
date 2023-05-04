@@ -9,7 +9,7 @@
 
 int main(int argc, char *argv[]){
     line();
-    
+
     writelog("HOME_IOT SIMULATOR STARTING\n");
 
     //validates number of arguments
@@ -45,7 +45,7 @@ int main(int argc, char *argv[]){
     fclose(f);
 
     //creates shared memory
-    int shmid = shmget(IPC_PRIVATE, sizeof(shared_memory), IPC_CREAT | 0666);
+    int shmid = shmget(IPC_PRIVATE, sizeof(shared_memory) + sizeof(sensor_struct)* c.max_sensors + sizeof(alert) * c.max_alerts, IPC_CREAT | 0666);
     if (shmid == -1){
         errorlog("ERROR CREATING SHARED MEMORY\n");
         exit(1);
@@ -59,6 +59,7 @@ int main(int argc, char *argv[]){
         exit(1);
     }
 
+
     //initialize semaphores
     //sem_init(&shm->semaphore, 0, 1);
     if(sem_init(&shm->semaphore, 0, 1) != 0){
@@ -67,7 +68,17 @@ int main(int argc, char *argv[]){
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
     }
-    
+    //initialize named pipes
+    if (mkfifo("SENSOR_PIPE", 0777) == -1){
+        if (errno != EEXIST){
+            errorlog("COULD NOT CREATE SENSOR_PIPE\n");
+        }
+    }
+    if (mkfifo("CONSOLE_PIPE", 0777) == -1){
+        if (errno != EEXIST){
+            errorlog("COULD NOT CREATE CONSOLE_PIPE\n");
+        }
+    }
     //initialize mutex
     pthread_mutex_init(&shm->mutex, NULL);
     if(pthread_mutex_init(&shm->mutex, NULL) != 0){

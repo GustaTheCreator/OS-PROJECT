@@ -10,6 +10,11 @@ int main(int argc, char *argv[]){
         errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
+    //Open CONSOLE_PIPE for writing
+    int fd;
+    if((fd == open("CONSOLE_PIPE", O_WRONLY))<0){
+        errorlog("CANNOT OPEN CONSOLE_PIPE FOR WRITING\n");
+    }
     char *log = malloc(sizeof(char) * 100);
     sprintf(log, "USER CONSOLE %s\n", argv[1]);
     writelog(log);
@@ -32,12 +37,15 @@ int main(int argc, char *argv[]){
         scanf("%s", option);
         if (strcmp(option, "stats") == 0){
             writelog("USER CONSOLE STATS REQUEST\n");
+            
             //apresenta estatisticas referentes aos dados enviados pelos sensores
-            //envia a mensagem para o dispatcher
-            //o dispatcher envia a mensagem para o sensor reader
-            //o sensor reader envia a mensagem para o console reader
-            //o console reader envia a mensagem para o user console
-            //o user console apresenta as estatisticas
+            //envia a mensagem para o console reader
+            //o console reader mete a request na internal queue
+            //o dispacher lê a internal queue e manda o request para os workers
+            //os workers retiram a informação da shared memory e enviam na message queue
+            //A user console recebe a mensagem e dá display na informaçao
+            char str[200] = "STATREQ";
+            write(fd, str, sizeof(str));
             writelog("USER CONSOLE STATS RESPONSE\n");
         }
         else if (strcmp(option, "exit") == 0){

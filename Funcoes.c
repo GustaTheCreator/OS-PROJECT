@@ -19,7 +19,6 @@ void line() {
 void writelog(char *msg) {
     //bloqueia o mutex para escrever no ficheiro de log
     pthread_mutex_lock(&mutex_log);
-    //abre o ficheiro de log para escrita
     FILE *f = fopen("log.txt", "a");
     if (f == NULL) {
         printf("ERROR OPENING LOG FILE\n");
@@ -35,10 +34,9 @@ void writelog(char *msg) {
     strftime(time_str, 9, "%H:%M:%S", time_info);
     printf("%s %s", time_str, msg);
     fprintf(f, "%s %s", time_str, msg);
-    //fecha o ficheiro de log
-    fclose(f);
     //desbloqueia o mutex
     pthread_mutex_unlock(&mutex_log);
+    fclose(f);
 }
 
 void errorlog(char *msg){
@@ -69,6 +67,26 @@ int worker(){
 int alertswatcher(){
     exit(0);
 }
-void ConsoleReader(){}
+void CreatePipe(int n){
+
+}
+void ConsoleReader(){
+    //OPEN CONSOLE_PIPE FOR READING
+    int fd;
+    char str[200];
+    if((fd == open("CONSOLE_PIPE", O_RDONLY))<0){
+        errorlog("CANNOT OPEN CONSOLE_PIPE FOR READING\n");
+    }
+    while(1){
+        read(fd, str, sizeof(str));
+    }
+
+}
 void Dispatcher(){}
-void SensorReader(){}
+void SensorReader(){
+    //OPEN SENSOR_PIPE FOR READING
+    int fd;
+    if((fd == open("CONSOLE_PIPE", O_RDONLY))<0){
+        errorlog("CANNOT OPEN SENSOR_PIPE FOR READING\n");
+    }
+}
