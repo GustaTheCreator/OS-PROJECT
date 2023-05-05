@@ -6,20 +6,9 @@
 //mutex para o ficheiro de log
 pthread_mutex_t mutex_log = PTHREAD_MUTEX_INITIALIZER;
 
-void line() {
-    FILE *f = fopen("log.txt", "a");
-    if (f == NULL) {
-        printf("ERROR OPENING LOG FILE\n");
-        exit(1);
-    }
-    fprintf(f, "---------------------------------------------------------------------------\n");
-    fclose(f);
-}
-
-void writelog(char *msg) {
+void writelog(FILE f,char *msg) {
     //bloqueia o mutex para escrever no ficheiro de log
     pthread_mutex_lock(&mutex_log);
-    FILE *f = fopen("log.txt", "a");
     if (f == NULL) {
         printf("ERROR OPENING LOG FILE\n");
         pthread_mutex_unlock(&mutex_log);
@@ -36,13 +25,12 @@ void writelog(char *msg) {
     fprintf(f, "%s %s", time_str, msg);
     //desbloqueia o mutex
     pthread_mutex_unlock(&mutex_log);
-    fclose(f);
 }
 
-void errorlog(char *msg){
+void errorlog(FILE f,char *msg){
     char *error = "ERROR: ";
     strcat(error, msg);
-    writelog(error);
+    writelog(f,error);
 }
 
 void handle_sigint(int signum) {
@@ -70,6 +58,7 @@ int alertswatcher(){
 void CreatePipe(int n){
 
 }
+
 void ConsoleReader(){
     //OPEN CONSOLE_PIPE FOR READING
     int fd;
@@ -82,7 +71,24 @@ void ConsoleReader(){
     }
 
 }
-void Dispatcher(){}
+void Dispatcher(){
+    // Thread responsável por pegar nas entradas que estão na fila e de as enviar para um Worker que 
+    // esteja livre (não ocupado). Caso não existam Workers disponíveis, a thread Dispatcher aguarda 
+    // (sem busy wait) até um Worker ficar disponível.  
+    
+    // As mensagens enviadas pelos processos Sensor têm menor prioridade do que as mensagens dos User Console.  
+    // Isto  quer  dizer  que  o  Dispatcher  deve  dar  prioridade  às  mensagens  dos  User 
+    // Console e enviá-las primeiro para serem processadas pelos processos Worker. 
+    
+    // A comunicação entre o Dispatcher e o Worker é feita através do unnamed pipe que é criado para 
+    // cada Worker. Quando uma entrada é enviada para um Worker, esta deve ser removida da fila e 
+    // o Worker deve passar a estar num estado ocupado (para que o Dispatcher não lhe envie outra 
+    // mensagem enquanto esta não tiver sido processada).
+
+    
+
+    exit(0);
+}
 void SensorReader(){
     //OPEN SENSOR_PIPE FOR READING
     int fd;

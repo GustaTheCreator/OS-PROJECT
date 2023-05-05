@@ -8,7 +8,7 @@
 int main(int argc, char *argv[]) {
     //verifica o número de argumentos
     if (argc != 6) {
-        errorlog("INVALID NUMBER OF ARGUMENTS\n");
+        printf("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
 
@@ -19,11 +19,16 @@ int main(int argc, char *argv[]) {
     s.minimo = atoi(argv[4]);
     s.max = atoi(argv[5]);
 
+    if (strlen(s.sensor_id) < MIN || strlen(s.sensor_id) > MAX){
+        printf("INVALID SENSOR\n");
+        exit(1);
+    }
+
     //a chave é uma string com tamanho entre 3 e 32 caracteres, contem digitos, caracteres alfabeticos e o caracter _
     //serve para identificar o tipo de informação que está a ser enviada
     //vai ser usada para agrupar os dados na memoria partilhada
     if (strlen(s.chave) < MIN || strlen(s.chave) > MAX){
-        errorlog("INVALID KEY\n");
+        printf("INVALID KEY\n");
         exit(1);
     }
 
@@ -31,23 +36,25 @@ int main(int argc, char *argv[]) {
     char* validos = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
     for (int i = 0; i < strlen(s.chave); i++){
         if (strchr(validos, s.chave[i]) == NULL){
-            errorlog("INVALID KEY\n");
+            printf("INVALID KEY\n");
             exit(1);
         }
     }
 
     //o valor minimo tem de ser menor que o valor maximo
     if (s.minimo >= s.max){
-        errorlog("INVALID MIN AND MAX VALUES\n");
+        printf("INVALID MIN AND MAX VALUES\n");
         exit(1);
     }
 
     //o intervalo entre envios tem de ser maior ou igual a 0
     if (s.segundos < 0){
-        errorlog("INVALID INTERVAL\n");
+        printf("INVALID INTERVAL\n");
         exit(1);
     }
 
-    writelog("SENSOR STARTING\n");
+    printf("SENSOR STARTING\n");
+
+    
     return 0;
 }

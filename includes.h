@@ -19,6 +19,10 @@
 #define MAX 32
 #define MIN 3
 
+sem_t* semaphore;
+pthread_mutex_t* mutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t* cond = PTHREAD_COND_INITIALIZER;
+
 typedef struct Config {
     int queue_size;
     int n_workers;
@@ -37,9 +41,8 @@ typedef struct Sensor {
 
 
 typedef struct shared_memory {
-    sem_t semaphore;
-    pthread_mutex_t mutex;
-    pthread_cond_t cond;
+    sensor_struct sensors[];
+    alert alerts[];
 } shared_memory;
 
 typedef struct alert {
@@ -49,9 +52,14 @@ typedef struct alert {
     int max;
 } alert;
 
-void line();
-void writelog(char *msg);
-void errorlog(char *msg);
+typedef struct worker {
+    //pid, disponibilidade
+    int pid;
+    int disponibilidade;
+} worker;
+
+void writelog(FILE f, char *msg);
+void errorlog(FILE f, char *msg);
 void handle_sigint(int signum);
 void handle_sigtstp(int signum);
 int worker();

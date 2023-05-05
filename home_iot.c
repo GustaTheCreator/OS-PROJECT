@@ -8,45 +8,45 @@
 //$ home_iot {config_file}
 
 int main(int argc, char *argv[]){
-    line();
-
-    writelog("HOME_IOT SIMULATOR STARTING\n");
-
     //validates number of arguments
     if (argc != 2) {
         errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
+
+    FILE f = fopen("log.txt","w");
+    writelog(f,"----------------------------------------\n")
+    writelog(f,"HOME_IOT SIMULATOR STARTING\n");
     
     //open config file
-    FILE *f = fopen(argv[1], "r");
-    if (f == NULL){
+    FILE *configfile = fopen(argv[1], "r");
+    if (configfile == NULL){
         errorlog("ERROR OPENING CONFIG FILE\n");
-        fclose(f);
+        fclose(configfile);
         exit(1);
     }
 
     //reads config file
     config c;
-    fscanf(f, "%d", &c.queue_size);
-    fscanf(f, "%d", &c.n_workers);
-    fscanf(f, "%d", &c.max_keys);
-    fscanf(f, "%d", &c.max_sensors);
-    fscanf(f, "%d", &c.max_alerts);
+    fscanf(configfile, "%d", &c.queue_size);
+    fscanf(configfile, "%d", &c.n_workers);
+    fscanf(configfile, "%d", &c.max_keys);
+    fscanf(configfile, "%d", &c.max_sensors);
+    fscanf(configfile, "%d", &c.max_alerts);
 
     //validates config file
     if (c.queue_size < 1 || c.n_workers < 1 || c.max_keys < 1 || c.max_sensors < 1 || c.max_alerts < 0){
         errorlog("INVALID CONFIG FILE\n");
-        fclose(f);
+        fclose(configfile);
         exit(1);
     }
 
     //close config file
-    fclose(f);
+    fclose(configfile);
 
     //creates shared memory
-    int shmid = shmget(IPC_PRIVATE, sizeof(shared_memory) + sizeof(sensor_struct)* c.max_sensors + sizeof(alert) * c.max_alerts, IPC_CREAT | 0666);
-    if (shmid == -1){
+    int shmid;
+    if (shmid = shmget(IPC_PRIVATE, sizeof(shared_memory) + c.max_sensors*sizeof(sensor_struct) + c.max_alerts*sizeof(alert) , IPC_CREAT | 0777) == -1){
         errorlog("ERROR CREATING SHARED MEMORY\n");
         exit(1);
     }
@@ -59,42 +59,40 @@ int main(int argc, char *argv[]){
         exit(1);
     }
 
-
-    //initialize semaphores
-    //sem_init(&shm->semaphore, 0, 1);
-    if(sem_init(&shm->semaphore, 0, 1) != 0){
+    //initialize semaphore
+    if (sem_init(semaphore, 1, 1) == -1){
         errorlog("ERROR INITIALIZING SEMAPHORE\n");
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
     }
+
     //initialize named pipes
     if (mkfifo("SENSOR_PIPE", 0777) == -1){
         if (errno != EEXIST){
             errorlog("COULD NOT CREATE SENSOR_PIPE\n");
         }
     }
+
     if (mkfifo("CONSOLE_PIPE", 0777) == -1){
         if (errno != EEXIST){
             errorlog("COULD NOT CREATE CONSOLE_PIPE\n");
         }
     }
+    
     //initialize mutex
-    pthread_mutex_init(&shm->mutex, NULL);
-    if(pthread_mutex_init(&shm->mutex, NULL) != 0){
+    if(pthread_mutex_init(mutex, NULL) != 0){
         errorlog("ERROR INITIALIZING MUTEX\n");
-        sem_close(&shm->semaphore);
+        sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
     }
-    
     //initialize condition variables
-    pthread_cond_init(&shm->cond, NULL);
-    if(pthread_cond_init(&shm->cond, NULL) != 0){
+    if(pthread_cond_init(shm->cond, NULL) != 0){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
-        pthread_mutex_destroy(&shm->mutex);
-        sem_close(&shm->semaphore);
+        pthread_mutex_destroy(mutex);
+        sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
@@ -105,9 +103,9 @@ int main(int argc, char *argv[]){
 
     if(pthread_create(&threads[0], NULL, (void *)Dispatcher, (void *)shm) != 0){
         errorlog("ERROR CREATING DISPATCHER THREAD\n");
-        pthread_cond_destroy(&shm->cond);
-        pthread_mutex_destroy(&shm->mutex);
-        sem_close(&shm->semaphore);
+        pthread_cond_destroy(cond);
+        pthread_mutex_destroy(mutex);
+        sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
@@ -117,9 +115,9 @@ int main(int argc, char *argv[]){
     if(pthread_create(&threads[1], NULL, (void *)SensorReader, (void *)shm) != 0){
         errorlog("ERROR CREATING SENSOR READER THREAD\n");
         pthread_cancel(threads[0]);
-        pthread_cond_destroy(&shm->cond);
-        pthread_mutex_destroy(&shm->mutex);
-        sem_close(&shm->semaphore);
+        pthread_cond_destroy(cond);
+        pthread_mutex_destroy(mutex);
+        sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
@@ -130,42 +128,14 @@ int main(int argc, char *argv[]){
         errorlog("ERROR CREATING CONSOLE READER THREAD\n");
         pthread_cancel(threads[0]);
         pthread_cancel(threads[1]);
-        pthread_cond_destroy(&shm->cond);
-        pthread_mutex_destroy(&shm->mutex);
-        sem_close(&shm->semaphore);
+        pthread_cond_destroy(cond);
+        pthread_mutex_destroy(mutex);
+        sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
     }
     writelog("CONSOLE READER THREAD CREATED\n");
-
-    //initialize workers
-    char str[100];
-    for (int i = 0; i < c.n_workers; i++){
-        pid_t pid = fork();
-        if(pid == 0){
-            worker();
-        }
-        else if(pid > 0){
-            sprintf(str, "WORKER PROCESS %d CREATED\n", i+1);
-            writelog(str);
-        }
-        else if (pid < 0) {
-            errorlog("ERROR CREATING WORKER PROCESS\n");
-            pthread_cancel(threads[0]);
-            pthread_cancel(threads[1]);
-            pthread_cancel(threads[2]);
-            for (int j = 0; j < i; j++){
-                kill(pid, SIGKILL);
-            }
-            pthread_cond_destroy(&shm->cond);
-            pthread_mutex_destroy(&shm->mutex);
-            sem_close(&shm->semaphore);
-            shmdt(shm);
-            shmctl(shmid, IPC_RMID, NULL);
-            exit(1);
-        }
-    }
 
     //initialize alerts watcher
     pid_t pid = fork();
@@ -183,12 +153,45 @@ int main(int argc, char *argv[]){
         for (int j = 0; j < c.n_workers; j++){
             kill(pid, SIGKILL);
         }
-        pthread_cond_destroy(&shm->cond);
-        pthread_mutex_destroy(&shm->mutex);
-        sem_close(&shm->semaphore);
+        pthread_cond_destroy(cond);
+        pthread_mutex_destroy(mutex);
+        sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
+    }
+    
+    //nao sei com ´que vai ser a worker_struct
+    //nem a queue_struct
+    ///initialize internal queue
+    
+
+    //initialize workers
+    char str[100];
+    for (int i = 0; i < c.n_workers; i++){
+        pid_t pid = fork();
+        if(pid == 0){
+            worker();
+        }
+        else if(pid > 0){
+            sprintf(str, "WORKER %d READY\n", i+1);
+            writelog(str);
+        }
+        else if (pid < 0) {
+            errorlog("ERROR CREATING WORKER PROCESS(ES)\n");
+            pthread_cancel(threads[0]);
+            pthread_cancel(threads[1]);
+            pthread_cancel(threads[2]);
+            for (int j = 0; j < i; j++){
+                kill(pid, SIGKILL);
+            }
+            pthread_cond_destroy(cond);
+            pthread_mutex_destroy(mutex);
+            sem_close(semaphore);
+            shmdt(shm);
+            shmctl(shmid, IPC_RMID, NULL);
+            exit(1);
+        }
     }
 
     //wait for threads
@@ -204,12 +207,12 @@ int main(int argc, char *argv[]){
     waitpid(pid, NULL, 0);
 
     //exit system
-    pthread_cond_destroy(&shm->cond);
-    pthread_mutex_destroy(&shm->mutex);
-    sem_close(&shm->semaphore);
+    pthread_cond_destroy(cond);
+    pthread_mutex_destroy(mutex);
+    sem_close(semaphore);
     shmdt(shm);
     shmctl(shmid, IPC_RMID, NULL);
     writelog("HOME_IOT SIMULATOR CLOSING\n");
-    line();
+    fclose(f);
     return 0;
 }
