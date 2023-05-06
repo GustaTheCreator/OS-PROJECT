@@ -71,14 +71,23 @@ int main(int argc, char *argv[]){
     if (mkfifo("SENSOR_PIPE", 0777) == -1){
         if (errno != EEXIST){
             errorlog("COULD NOT CREATE SENSOR_PIPE\n");
+            shmdt(shm);
+            shmctl(shmid, IPC_RMID, NULL);
+            sem_close(semaphore);
         }
     }
+    writelog("SENSOR_PIPE CREATED\n");
 
     if (mkfifo("CONSOLE_PIPE", 0777) == -1){
         if (errno != EEXIST){
             errorlog("COULD NOT CREATE CONSOLE_PIPE\n");
+            shmdt(shm);
+            shmctl(shmid, IPC_RMID, NULL);
+            sem_close(semaphore);
+            unlink("SENSOR_PIPE");
         }
     }
+    writelog("CONSOLE_PIPE CREATED\n");
     
     //initialize mutex
     if(pthread_mutex_init(mutex, NULL) != 0){
@@ -86,22 +95,33 @@ int main(int argc, char *argv[]){
         sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
+        unlink("SENSOR_PIPE");
+        unlink("CONSOLE_PIPE");
         exit(1);
     }
     //initialize condition variables
-    if(pthread_cond_init(shm->cond, NULL) != 0){
+    if(pthread_cond_init(cond, NULL) != 0){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
         pthread_mutex_destroy(mutex);
         sem_close(semaphore);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
+        unlink("SENSOR_PIPE");
+        unlink("CONSOLE_PIPE");
         exit(1);
     }
+
+    //initialize queue
+    queue *q = malloc(c.queue_size*sizeof(queue));
+    q->size = c.queue_size;
+    q->head = 0;
+    q->tail = 0;
+    q->count = 0;
 
     //initialize threads
     pthread_t threads[3]; //dispatcher, sensor reader, console reader
 
-    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, (void *)shm) != 0){
+    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, (void *)) != 0){
         errorlog("ERROR CREATING DISPATCHER THREAD\n");
         pthread_cond_destroy(cond);
         pthread_mutex_destroy(mutex);
@@ -112,7 +132,10 @@ int main(int argc, char *argv[]){
     }
     writelog("DISPATCHER THREAD CREATED\n");
 
-    if(pthread_create(&threads[1], NULL, (void *)SensorReader, (void *)shm) != 0){
+    //thread for reading from sensor pipe
+    int fdSensor = open("SENSOR_PIPE", O_RDONLY);
+    // SensorReader(fdSensor);
+    if(pthread_create(&threads[1], NULL, (void *)SensorReader, (void *)fdSensor != 0)){
         errorlog("ERROR CREATING SENSOR READER THREAD\n");
         pthread_cancel(threads[0]);
         pthread_cond_destroy(cond);
@@ -124,7 +147,10 @@ int main(int argc, char *argv[]){
     }
     writelog("SENSOR READER THREAD CREATED\n");
 
-    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, (void *)shm) != 0){
+    //thread for reading from console pipe
+    int fdConsole = open("CONSOLE_PIPE", O_RDONLY);
+    // ConsoleReader(fdConsole);
+    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, (void *)fdConsole != 0)){
         errorlog("ERROR CREATING CONSOLE READER THREAD\n");
         pthread_cancel(threads[0]);
         pthread_cancel(threads[1]);
@@ -160,11 +186,6 @@ int main(int argc, char *argv[]){
         shmctl(shmid, IPC_RMID, NULL);
         exit(1);
     }
-    
-    //nao sei com ´que vai ser a worker_struct
-    //nem a queue_struct
-    ///initialize internal queue
-    
 
     //initialize workers
     char str[100];
@@ -194,6 +215,7 @@ int main(int argc, char *argv[]){
         }
     }
 
+
     //wait for threads
     for (int i = 0; i < 3; i++){
         pthread_join(threads[i], NULL);
@@ -207,11 +229,7 @@ int main(int argc, char *argv[]){
     waitpid(pid, NULL, 0);
 
     //exit system
-    pthread_cond_destroy(cond);
-    pthread_mutex_destroy(mutex);
-    sem_close(semaphore);
-    shmdt(shm);
-    shmctl(shmid, IPC_RMID, NULL);
+    CleanUp();
     writelog("HOME_IOT SIMULATOR CLOSING\n");
     fclose(f);
     return 0;

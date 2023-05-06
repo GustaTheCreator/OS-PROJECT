@@ -58,6 +58,22 @@ typedef struct worker {
     int disponibilidade;
 } worker;
 
+typedef struct queue {
+    int front;
+    int rear;
+    int size;
+    int count;
+    char string[200];  
+} queue;
+
+//global variables
+config c;
+shared_memory *shm;
+queue *q;
+int shmid;
+int fdConsole;
+int fdSensor;
+
 void writelog(FILE f, char *msg);
 void errorlog(FILE f, char *msg);
 void handle_sigint(int signum);
@@ -67,3 +83,4 @@ int alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
+void CleanUp();

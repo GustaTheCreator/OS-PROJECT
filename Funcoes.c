@@ -55,21 +55,30 @@ int worker(){
 int alertswatcher(){
     exit(0);
 }
-void CreatePipe(int n){
 
-}
-
-void ConsoleReader(){
-    //OPEN CONSOLE_PIPE FOR READING
-    int fd;
+void ConsoleReader(int fd){
     char str[200];
-    if((fd == open("CONSOLE_PIPE", O_RDONLY))<0){
-        errorlog("CANNOT OPEN CONSOLE_PIPE FOR READING\n");
+    while (1) {
+        // Lê mensagem do named pipe
+        ssize_t bytesRead = read(fd, str, sizeof(str));
+        if (bytesRead <= 0) {
+            errorlog(f,"ERROR READING FROM CONSOLEPIPE\n");
+            break;
+        }
+        buffer[bytesRead] = '\0';
+        
+        // Adiciona mensagem na fila interna
+        pthread_mutex_lock(&mutex);
+        while (queueSize >= MAX_QUEUE_SIZE) {
+            // Fila cheia, espera por espaço livre
+            pthread_cond_wait(&condQueueNotFull, &mutex);
+        }
+        internalQueue[queueSize] = strdup(buffer);
+        queueSize++;
+        pthread_mutex_unlock(&mutex);
     }
-    while(1){
-        read(fd, str, sizeof(str));
-    }
-
+    return NULL;
+}
 }
 void Dispatcher(){
     // Thread responsável por pegar nas entradas que estão na fila e de as enviar para um Worker que 
@@ -89,10 +98,76 @@ void Dispatcher(){
 
     exit(0);
 }
-void SensorReader(){
+
+void SensorReader(int fd){
     //OPEN SENSOR_PIPE FOR READING
-    int fd;
-    if((fd == open("CONSOLE_PIPE", O_RDONLY))<0){
-        errorlog("CANNOT OPEN SENSOR_PIPE FOR READING\n");
+    char str[200];
+    // Thread responsável por gerir a receção de dados dos sensores e de os colocar numa estrutura de 
+    // dados (fila INTERNAL_QUEUE) para serem processados pela thread Dispatcher.  
+    
+    // Quando uma nova mensagem chega através do named pipe SENSOR_PIPE, a informação (ou seja, 
+    // o ID do sensor, chave e valor) é colocado na fila INTERNAL_QUEUE. Esta fila tem um tamanho 
+    // máximo de QUEUE_SZ (este parâmetro é fornecido pelo ficheiro de configurações). Se a fila já 
+    // estiver cheia, o pedido é eliminado e essa informação é escrita no ecrã e no ficheiro de log
+
+    // recebe a mensagem do named pipe
+    while (1)
+    {
+        read(fd, str, sizeof(str));
+        // coloca a mensagem na fila
+        enQueue(str);
+    }
+    exit(0);
+}
+
+void CleanUp(){
+    unlink("CONSOLE_PIPE");
+    unlink("SENSOR_PIPE");
+    pthread_cancel(threads[0]);
+    pthread_cancel(threads[1]);
+    pthread_cancel(threads[2]);
+    for (int j = 0; j < i; j++){
+        kill(pid, SIGKILL);
+    }
+    pthread_cond_destroy(cond);
+    pthread_mutex_destroy(mutex);
+    sem_close(semaphore);
+    shmdt(shm);
+    shmctl(shmid, IPC_RMID, NULL);
+}
+
+void enQueueSensor(char *str){
+    //verifica se a fila está cheia
+    if (queue->count == c.queue_size){
+        //se estiver cheia, escreve no ecrã e no ficheiro de log
+        errorlog("QUEUE IS FULL\n");
+    }
+    else{
+        //se não estiver cheia, coloca a mensagem na fila
+        if (queue->front == - 1){
+            queue->front = 0;
+        }
+        queue->rear++;
+        queue->string[queue->rear] = str;
+    }
+}
+
+void enQueueConsole(char *str){
+    //verifica se a fila está cheia
+    if (queue->count == c.queue_size){
+        // Se a fila estiver cheia então a thread deve bloquear até haver espaço
+        // livre na fila para acomodar a nova entrada.
+        errorlog("QUEUE IS FULL\n");
+    }
+    while(queue->rear == c.queue_size- 1){
+        pthread_cond_wait(cond, mutex);
+    }
+    else{
+        //se não estiver cheia, coloca a mensagem na fila
+        if (queue->front == - 1){
+            queue->front = 0;
+        }
+        queue->rear++;
+        queue->string[queue->rear] = str;
     }
 }

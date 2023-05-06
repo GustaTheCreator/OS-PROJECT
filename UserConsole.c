@@ -10,11 +10,13 @@ int main(int argc, char *argv[]){
         errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
-    //Open CONSOLE_PIPE for writing
-    int fd;
-    if((fd == open("CONSOLE_PIPE", O_WRONLY))<0){
-        errorlog("CANNOT OPEN CONSOLE_PIPE FOR WRITING\n");
+
+    //verifica se o id e um valor inteiro superior a 0
+    if (atoi(argv[1]) <= 0){
+        errorlog("INVALID ID\n");
+        exit(1);
     }
+
     char *log = malloc(sizeof(char) * 100);
     sprintf(log, "USER CONSOLE %s\n", argv[1]);
     writelog(log);
@@ -33,6 +35,12 @@ int main(int argc, char *argv[]){
     char *key = malloc(sizeof(char) * 33);
     int min, max;
     while(1){
+        //Open CONSOLE_PIPE for writing
+        int fd;
+        if((fd == open("CONSOLE_PIPE", O_WRONLY))<0){
+            errorlog("CANNOT OPEN CONSOLE_PIPE FOR WRITING\n");
+            break;
+        }
         printf("> ");
         scanf("%s", option);
         if (strcmp(option, "stats") == 0){
@@ -44,8 +52,8 @@ int main(int argc, char *argv[]){
             //o dispacher lê a internal queue e manda o request para os workers
             //os workers retiram a informação da shared memory e enviam na message queue
             //A user console recebe a mensagem e dá display na informaçao
-            char str[200] = "STATREQ";
-            write(fd, str, sizeof(str));
+            write(fd, option, sizeof(option));
+            close(fd);
             writelog("USER CONSOLE STATS RESPONSE\n");
         }
         else if (strcmp(option, "exit") == 0){
@@ -60,6 +68,8 @@ int main(int argc, char *argv[]){
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console limpa as estatisticas
+            write(fd, option, sizeof(option));
+            close(fd);
             writelog("USER CONSOLE RESET RESPONSE\n");
         }
         else if (strcmp(option, "sensors") == 0){
@@ -70,6 +80,8 @@ int main(int argc, char *argv[]){
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console apresenta a lista de sensores
+            write(fd, option, sizeof(option));
+            close(fd);
             writelog("USER CONSOLE SENSORS RESPONSE\n");
         }
         else if (strcmp(option, "add_alert") == 0){
@@ -104,6 +116,10 @@ int main(int argc, char *argv[]){
                     while ((getchar()) != '\n');
                     continue;
                 }
+                strpipe = malloc(sizeof(char) * 200);
+                sprintf(strpipe, "%s %s %s %d %d",option, id, key, min, max);
+                write(fd, strpipe, sizeof(strpipe));
+                close(fd);
                 writelog("USER CONSOLE ADD ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
@@ -124,6 +140,10 @@ int main(int argc, char *argv[]){
                 //o console reader envia a mensagem para o user console
                 //o user console remove a regra de alerta
                 scanf("%s",id);
+                strpipe = malloc(sizeof(char) * 200);
+                sprintf(strpipe, "%s %s",option, id);
+                write(fd, strpipe, sizeof(strpipe));
+                close(fd);
                 writelog("USER CONSOLE REMOVE ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
@@ -135,6 +155,8 @@ int main(int argc, char *argv[]){
             //o sensor reader envia a mensagem para o console reader
             //o console reader envia a mensagem para o user console
             //o user console apresenta a lista de regras de alerta
+            write(fd, option, sizeof(option));
+            close(fd);
             writelog("USER CONSOLE LIST ALERTS RESPONSE\n");
             }
         else{
