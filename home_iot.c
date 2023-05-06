@@ -118,10 +118,24 @@ int main(int argc, char *argv[]){
     q->tail = 0;
     q->count = 0;
 
+    //initialize workers
+    worker_struct *workers = malloc(c.n_workers*sizeof(worker));
+
+    // Inicializa pipes para workers
+    int workerPipes[MAX_WORKERS][2];
+    for (int i = 0; i < MAX_WORKERS; i++) {
+        if (pipe(workerPipes[i]) == -1) {
+            perror("Error creating worker pipe");
+            exit(1);
+        }
+    }
+
     //initialize threads
     pthread_t threads[3]; //dispatcher, sensor reader, console reader
 
-    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, (void *)) != 0){
+    //thread for dispatcher
+    // Dispatcher(q, workers, fd_worker);
+    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, (void *)fd_worker != 0)){
         errorlog("ERROR CREATING DISPATCHER THREAD\n");
         pthread_cond_destroy(cond);
         pthread_mutex_destroy(mutex);
@@ -192,9 +206,11 @@ int main(int argc, char *argv[]){
     for (int i = 0; i < c.n_workers; i++){
         pid_t pid = fork();
         if(pid == 0){
-            worker();
+            worker(int fd_worker[2], workers[i]);
         }
         else if(pid > 0){
+            workers[i].pid = pid;
+            workers[i].status = 0;
             sprintf(str, "WORKER %d READY\n", i+1);
             writelog(str);
         }

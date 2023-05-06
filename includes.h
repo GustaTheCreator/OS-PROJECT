@@ -22,6 +22,7 @@
 sem_t* semaphore;
 pthread_mutex_t* mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t* cond = PTHREAD_COND_INITIALIZER;
+pthread_cond_t* workeravailable = PTHREAD_COND_INITIALIZER;
 
 typedef struct Config {
     int queue_size;
@@ -52,11 +53,11 @@ typedef struct alert {
     int max;
 } alert;
 
-typedef struct worker {
+typedef struct worker_struct {
     //pid, disponibilidade
-    int pid;
-    int disponibilidade;
-} worker;
+    pid_t pid;
+    int status;
+} worker_struct;
 
 typedef struct queue {
     int front;
@@ -70,9 +71,12 @@ typedef struct queue {
 config c;
 shared_memory *shm;
 queue *q;
+worker_struct *workers;
+int available_workers;
 int shmid;
 int fdConsole;
 int fdSensor;
+
 
 void writelog(FILE f, char *msg);
 void errorlog(FILE f, char *msg);

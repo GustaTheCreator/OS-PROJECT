@@ -48,8 +48,21 @@ void handle_sigtstp(int signum) {
     exit(0);
 }
 
-int worker(){
-    exit(0);
+int worker(int fd, worker_struct *worker) {
+    while(1){
+        if (read(pipeRead, &value, sizeof(value)) == -1) {
+            exit(1);
+            }
+        //marca o worker como ocupado
+        worker->status = 1;
+        //processa a mensagem
+
+        //marca o worker como livre
+        worker->status = 0;
+        close(fd);
+        //envia um sinal ao dispatcher
+        pthread_cond_signal(&workersAvailable);
+    }
 }
 
 int alertswatcher(){
@@ -57,59 +70,57 @@ int alertswatcher(){
 }
 
 void ConsoleReader(int fd){
-    char str[200];
+    char string[200];
     while (1) {
         // Lê mensagem do named pipe
-        ssize_t bytesRead = read(fd, str, sizeof(str));
+        ssize_t bytesRead = read(fd, string, sizeof(string));
         if (bytesRead <= 0) {
-            errorlog(f,"ERROR READING FROM CONSOLEPIPE\n");
+            perror("Error reading from console pipe");
             break;
         }
         buffer[bytesRead] = '\0';
         
         // Adiciona mensagem na fila interna
         pthread_mutex_lock(&mutex);
-        while (queueSize >= MAX_QUEUE_SIZE) {
+        while (q->count == c.queue_size) {
             // Fila cheia, espera por espaço livre
-            pthread_cond_wait(&condQueueNotFull, &mutex);
+            pthread_cond_wait(&cond, &mutex);
         }
-        internalQueue[queueSize] = strdup(buffer);
-        queueSize++;
+        enQueue(string);
         pthread_mutex_unlock(&mutex);
     }
-    return NULL;
-}
-}
-void Dispatcher(){
-    // Thread responsável por pegar nas entradas que estão na fila e de as enviar para um Worker que 
-    // esteja livre (não ocupado). Caso não existam Workers disponíveis, a thread Dispatcher aguarda 
-    // (sem busy wait) até um Worker ficar disponível.  
-    
-    // As mensagens enviadas pelos processos Sensor têm menor prioridade do que as mensagens dos User Console.  
-    // Isto  quer  dizer  que  o  Dispatcher  deve  dar  prioridade  às  mensagens  dos  User 
-    // Console e enviá-las primeiro para serem processadas pelos processos Worker. 
-    
-    // A comunicação entre o Dispatcher e o Worker é feita através do unnamed pipe que é criado para 
-    // cada Worker. Quando uma entrada é enviada para um Worker, esta deve ser removida da fila e 
-    // o Worker deve passar a estar num estado ocupado (para que o Dispatcher não lhe envie outra 
-    // mensagem enquanto esta não tiver sido processada).
-
-    
-
     exit(0);
+}
+
+void Dispatcher(int fd[2], worker_struct *workers){
+    while (1) {
+        // Retira mensagem da fila interna
+        pthread_mutex_lock(&mutex);
+        if (q->count == 0) {
+            // Fila vazia, espera por mensagem
+            pthread_mutex_unlock(&mutex);
+            continue;
+        }
+        // Retira mensagem da fila
+        char *msg = deQueue(q);
+        // verifica se a cond de workersAvailable é verdadeira
+        // se nao for, espera
+        while (workersAvailable == 0) {
+            pthread_cond_wait(&workersAvailable, &mutex);
+        }
+        
+        write(fd[1], msg, strlen(msg));
+        pthread_mutex_unlock(&mutex);
+        
+    }
+
+    
+    return NULL;
 }
 
 void SensorReader(int fd){
     //OPEN SENSOR_PIPE FOR READING
     char str[200];
-    // Thread responsável por gerir a receção de dados dos sensores e de os colocar numa estrutura de 
-    // dados (fila INTERNAL_QUEUE) para serem processados pela thread Dispatcher.  
-    
-    // Quando uma nova mensagem chega através do named pipe SENSOR_PIPE, a informação (ou seja, 
-    // o ID do sensor, chave e valor) é colocado na fila INTERNAL_QUEUE. Esta fila tem um tamanho 
-    // máximo de QUEUE_SZ (este parâmetro é fornecido pelo ficheiro de configurações). Se a fila já 
-    // estiver cheia, o pedido é eliminado e essa informação é escrita no ecrã e no ficheiro de log
-
     // recebe a mensagem do named pipe
     while (1)
     {
@@ -136,38 +147,19 @@ void CleanUp(){
     shmctl(shmid, IPC_RMID, NULL);
 }
 
-void enQueueSensor(char *str){
-    //verifica se a fila está cheia
-    if (queue->count == c.queue_size){
-        //se estiver cheia, escreve no ecrã e no ficheiro de log
-        errorlog("QUEUE IS FULL\n");
+void enQueue(queue *queue, char *str){
+    if (queue->front == - 1){
+        queue->front = 0;
     }
-    else{
-        //se não estiver cheia, coloca a mensagem na fila
-        if (queue->front == - 1){
-            queue->front = 0;
-        }
-        queue->rear++;
-        queue->string[queue->rear] = str;
-    }
+    queue->rear++;
+    queue->string[queue->rear] = str;
 }
 
-void enQueueConsole(char *str){
-    //verifica se a fila está cheia
-    if (queue->count == c.queue_size){
-        // Se a fila estiver cheia então a thread deve bloquear até haver espaço
-        // livre na fila para acomodar a nova entrada.
-        errorlog("QUEUE IS FULL\n");
+void deQueue(queue *queue){
+    if (queue->front == - 1 || queue->front > queue->rear){
+        return;
     }
-    while(queue->rear == c.queue_size- 1){
-        pthread_cond_wait(cond, mutex);
-    }
-    else{
-        //se não estiver cheia, coloca a mensagem na fila
-        if (queue->front == - 1){
-            queue->front = 0;
-        }
-        queue->rear++;
-        queue->string[queue->rear] = str;
-    }
+    queue->front++;
+    //retorna a mensagem retirada da fila
+    return queue->string[queue->front - 1];
 }
