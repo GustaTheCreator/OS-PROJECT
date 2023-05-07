@@ -15,14 +15,32 @@
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <time.h>
+#include <sys/types.h>
+#include <sys/msg.h>
+#include <sys/sem.h>
+#include <sys/mman.h>
+#include <sys/time.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <ctype.h>
+#include <unistd.h>
+#include <sys/un.h>
+#include <fcntl.h>
 
 #define MAX 32
 #define MIN 3
 
-sem_t* semaphore;
+sem_t* sem_console;
 pthread_mutex_t* mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t* cond = PTHREAD_COND_INITIALIZER;
 pthread_cond_t* workeravailable = PTHREAD_COND_INITIALIZER;
+pthread_mutex_t* queueMutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t* queueNotEmpty = PTHREAD_COND_INITIALIZER;
+pthread_cond_t* queueNotFull = PTHREAD_COND_INITIALIZER;
+pthread_mutex_t* mutex_log = PTHREAD_MUTEX_INITIALIZER;
 
 typedef struct Config {
     int queue_size;
@@ -40,18 +58,18 @@ typedef struct Sensor {
     int max;
 } sensor_struct;
 
-
-typedef struct shared_memory {
-    sensor_struct sensors[];
-    alert alerts[];
-} shared_memory;
-
-typedef struct alert {
+typedef struct Alert {
     char *id;
     char *chave;
     int minimo;
     int max;
-} alert;
+} alert_struct;
+
+typedef struct shared_memory {
+    sensor_struct sensors[];
+    alert_struct alerts[];
+} shared_memory;
+
 
 typedef struct worker_struct {
     //pid, disponibilidade
@@ -72,6 +90,7 @@ config c;
 shared_memory *shm;
 queue *q;
 worker_struct *workers;
+FILE *log_file;
 int available_workers;
 int shmid;
 int fdConsole;

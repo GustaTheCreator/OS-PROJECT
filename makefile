@@ -18,17 +18,17 @@ FLAGS = -g -c -Wall
 
 all: Sensor UserConsole Home_iot
 
-Sensor: $(OBJS0) 
-	$(CC) -g $(OBJS0) -o $(OUT0) -pthread
-
 UserConsole: $(OBJS1)
 	$(CC) -g $(OBJS1) -o $(OUT1) -pthread
 
 Home_iot: $(OBJS2)
 	$(CC) -g $(OBJS2) -o $(OUT2) -pthread
 
-Sensor.o: Sensor.c
-	$(CC) $(FLAGS) Sensor.c 
+Sensor: $(OBJS0) 
+	$(CC) -g $(OBJS0) -o $(OUT0) -pthread
+
+Funcoes.o: Funcoes.c
+	$(CC) $(FLAGS) Funcoes.c
 
 UserConsole.o: UserConsole.c
 	$(CC) $(FLAGS) UserConsole.c
@@ -36,5 +36,5 @@ UserConsole.o: UserConsole.c
 Home_iot.o: Home_iot.c
 	$(CC) $(FLAGS) Home_iot.c 
 
-Funcoes.o: Funcoes.c
-	$(CC) $(FLAGS) Funcoes.c
+Sensor.o: Sensor.c
+	$(CC) $(FLAGS) Sensor.c 

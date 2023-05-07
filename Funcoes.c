@@ -3,13 +3,10 @@
 
 #include "includes.h"
 
-//mutex para o ficheiro de log
-pthread_mutex_t mutex_log = PTHREAD_MUTEX_INITIALIZER;
-
-void writelog(FILE f,char *msg) {
+void writelog(char *msg) {
     //bloqueia o mutex para escrever no ficheiro de log
     pthread_mutex_lock(&mutex_log);
-    if (f == NULL) {
+    if (log_file == NULL) {
         printf("ERROR OPENING LOG FILE\n");
         pthread_mutex_unlock(&mutex_log);
         exit(1);
@@ -22,7 +19,7 @@ void writelog(FILE f,char *msg) {
     time_info = localtime(&current_time);
     strftime(time_str, 9, "%H:%M:%S", time_info);
     printf("%s %s", time_str, msg);
-    fprintf(f, "%s %s", time_str, msg);
+    fprintf(log_file, "%s %s", time_str, msg);
     //desbloqueia o mutex
     pthread_mutex_unlock(&mutex_log);
 }
@@ -69,8 +66,10 @@ int alertswatcher(){
     exit(0);
 }
 
-void ConsoleReader(int fd){
+void ConsoleReader(){
     char string[200];
+    int fd;
+    fd = open("CONSOLE_PIPE", O_RDONLY);
     while (1) {
         // Lê mensagem do named pipe
         ssize_t bytesRead = read(fd, string, sizeof(string));
@@ -81,13 +80,46 @@ void ConsoleReader(int fd){
         buffer[bytesRead] = '\0';
         
         // Adiciona mensagem na fila interna
-        pthread_mutex_lock(&mutex);
+        pthread_mutex_lock(&queueMutex);
         while (q->count == c.queue_size) {
             // Fila cheia, espera por espaço livre
-            pthread_cond_wait(&cond, &mutex);
+            pthread_cond_wait(&queueNotFull, &queueMutex);
         }
         enQueue(string);
-        pthread_mutex_unlock(&mutex);
+        pthread_mutex_unlock(&queueMutex);
+        //se a fila não estiver vazia, envia um sinal
+        pthread_cond_signal(&queueNotEmpty);
+    }
+    exit(0);
+}
+
+void SensorReader(){
+    //OPEN SENSOR_PIPE FOR READING
+    char str[200];
+    // recebe a mensagem do named pipe
+    int fd;
+    if ((fd = open("SENSOR_PIPE", O_RDONLY)) < 0) {
+        perror("Error opening SENSOR_PIPE");
+        exit(1);
+    }
+    while (1)
+    {
+        ssize_t bytesRead = read(fd, string, sizeof(string));
+        if (bytesRead <= 0) {
+            perror("Error reading from console pipe");
+            break;
+        }
+        buffer[bytesRead] = '\0';
+        // se a fila estiver cheia, elimina a mensagem
+        if (q->count == c.queue_size) {
+            continue;
+        }
+        // adiciona a mensagem à fila
+        pthread_mutex_lock(&queueMutex);
+        enQueue(string);
+        pthread_mutex_unlock(&queueMutex);
+        //envia um sinal que a fila não está vazia
+        pthread_cond_signal(&queueNotEmpty);
     }
     exit(0);
 }
@@ -95,10 +127,11 @@ void ConsoleReader(int fd){
 void Dispatcher(int fd[2], worker_struct *workers){
     while (1) {
         // Retira mensagem da fila interna
-        pthread_mutex_lock(&mutex);
+        pthread_mutex_lock(&queueMutex);
         if (q->count == 0) {
             // Fila vazia, espera por mensagem
-            pthread_mutex_unlock(&mutex);
+            pthread_mutex_unlock(&queueMutex);
+            pthread_cond_wait(&queueNotEmpty, &queueMutex);
             continue;
         }
         // Retira mensagem da fila
@@ -106,29 +139,16 @@ void Dispatcher(int fd[2], worker_struct *workers){
         // verifica se a cond de workersAvailable é verdadeira
         // se nao for, espera
         while (workersAvailable == 0) {
-            pthread_cond_wait(&workersAvailable, &mutex);
+            pthread_cond_wait(&workersAvailable, &queueMutex);
         }
-        
         write(fd[1], msg, strlen(msg));
-        pthread_mutex_unlock(&mutex);
-        
+        pthread_mutex_unlock(&queueMutex);
+        //envia um sinal que a fila não está cheia
+        pthread_cond_signal(&queueNotFull);
     }
 
     
     return NULL;
-}
-
-void SensorReader(int fd){
-    //OPEN SENSOR_PIPE FOR READING
-    char str[200];
-    // recebe a mensagem do named pipe
-    while (1)
-    {
-        read(fd, str, sizeof(str));
-        // coloca a mensagem na fila
-        enQueue(str);
-    }
-    exit(0);
 }
 
 void CleanUp(){
@@ -137,8 +157,8 @@ void CleanUp(){
     pthread_cancel(threads[0]);
     pthread_cancel(threads[1]);
     pthread_cancel(threads[2]);
-    for (int j = 0; j < i; j++){
-        kill(pid, SIGKILL);
+    for (int j = 0; j < c.n_workers; j++){
+        wait(NULL);
     }
     pthread_cond_destroy(cond);
     pthread_mutex_destroy(mutex);

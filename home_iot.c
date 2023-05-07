@@ -8,15 +8,22 @@
 //$ home_iot {config_file}
 
 int main(int argc, char *argv[]){
+
+    //opens log file
+    log_file = fopen("log.txt", "a");
+    if (log_file == NULL){
+        printf("ERROR OPENING LOG FILE\n");
+        exit(1);
+    }
+
     //validates number of arguments
     if (argc != 2) {
         errorlog("INVALID NUMBER OF ARGUMENTS\n");
         exit(1);
     }
 
-    FILE f = fopen("log.txt","w");
-    writelog(f,"----------------------------------------\n")
-    writelog(f,"HOME_IOT SIMULATOR STARTING\n");
+    writelog("----------------------------------------\n")
+    writelog("HOME_IOT SIMULATOR STARTING\n");
     
     //open config file
     FILE *configfile = fopen(argv[1], "r");
@@ -67,7 +74,7 @@ int main(int argc, char *argv[]){
         exit(1);
     }
 
-    //initialize named pipes
+    //initialize sensor pipe
     if (mkfifo("SENSOR_PIPE", 0777) == -1){
         if (errno != EEXIST){
             errorlog("COULD NOT CREATE SENSOR_PIPE\n");
@@ -78,6 +85,7 @@ int main(int argc, char *argv[]){
     }
     writelog("SENSOR_PIPE CREATED\n");
 
+    //initialize console pipe
     if (mkfifo("CONSOLE_PIPE", 0777) == -1){
         if (errno != EEXIST){
             errorlog("COULD NOT CREATE CONSOLE_PIPE\n");
@@ -89,8 +97,8 @@ int main(int argc, char *argv[]){
     }
     writelog("CONSOLE_PIPE CREATED\n");
     
-    //initialize mutex
-    if(pthread_mutex_init(mutex, NULL) != 0){
+    //initialize queue mutex
+    if(pthread_mutex_init(queueMutex, NULL) != 0){
         errorlog("ERROR INITIALIZING MUTEX\n");
         sem_close(semaphore);
         shmdt(shm);
@@ -147,9 +155,7 @@ int main(int argc, char *argv[]){
     writelog("DISPATCHER THREAD CREATED\n");
 
     //thread for reading from sensor pipe
-    int fdSensor = open("SENSOR_PIPE", O_RDONLY);
-    // SensorReader(fdSensor);
-    if(pthread_create(&threads[1], NULL, (void *)SensorReader, (void *)fdSensor != 0)){
+    if(pthread_create(&threads[1], NULL, (void *)SensorReader, NULL != 0)){
         errorlog("ERROR CREATING SENSOR READER THREAD\n");
         pthread_cancel(threads[0]);
         pthread_cond_destroy(cond);
@@ -163,8 +169,7 @@ int main(int argc, char *argv[]){
 
     //thread for reading from console pipe
     int fdConsole = open("CONSOLE_PIPE", O_RDONLY);
-    // ConsoleReader(fdConsole);
-    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, (void *)fdConsole != 0)){
+    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, NULL != 0)){
         errorlog("ERROR CREATING CONSOLE READER THREAD\n");
         pthread_cancel(threads[0]);
         pthread_cancel(threads[1]);

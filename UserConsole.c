@@ -2,25 +2,29 @@
 //DEI/FCTUC 2022/2023
 
 #include "includes.h"
+int valido = 0;
 
 int main(int argc, char *argv[]){
-    writelog("USER CONSOLE REQUEST\n");
-    //verifica o número de argumentos
-    if (argc != 2) {
-        errorlog("INVALID NUMBER OF ARGUMENTS\n");
-        exit(1);
+    while(valido == 0){
+        //verifica o número de argumentos
+        if (argc != 2) {
+            printf("INVALID NUMBER OF ARGUMENTS\n");
+            printf("USAGE: ./UserConsole [id]\n");
+            //limpa o buffer
+            while ((getchar()) != '\n');
+            continue;
+        }
+        //verifica se o id e um valor inteiro superior a 0
+        if (atoi(argv[1]) <= 0){
+            printf("INVALID ID\n");
+            continue;
+        }
+        valido = 1;
     }
+    int id_console = atoi(argv[1]);
 
-    //verifica se o id e um valor inteiro superior a 0
-    if (atoi(argv[1]) <= 0){
-        errorlog("INVALID ID\n");
-        exit(1);
-    }
-
-    char *log = malloc(sizeof(char) * 100);
-    sprintf(log, "USER CONSOLE %s\n", argv[1]);
-    writelog(log);
-    printf("\n                                     exit - sai do user console\n");
+    printf("WELCOME TO THE USER CONSOLE %d\n", id_console);
+    printf("                                     exit - sai do user console\n");
     printf("                                    stats - apresenta estatisticas referentes aos dados enviados pelos sensores\n");
     printf("                                    reset - limpa todas as estatisticas\n");
     printf("                                  sensors - lista todos os sensores\n");
@@ -33,18 +37,17 @@ int main(int argc, char *argv[]){
     //os campos min e max são números inteiros e correspondem ao intervalo de valores aceitável para a chave
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
-    int min, max;
+    int min = 0, max = 1;
+    int fd == open("CONSOLE_PIPE", O_WRONLY);
+    if((fd == -1)){
+        printf("ERROR OPENING CONSOLE_PIPE\n");
+        break;
+    }
     while(1){
-        //Open CONSOLE_PIPE for writing
-        int fd;
-        if((fd == open("CONSOLE_PIPE", O_WRONLY))<0){
-            errorlog("CANNOT OPEN CONSOLE_PIPE FOR WRITING\n");
-            break;
-        }
         printf("> ");
         scanf("%s", option);
         if (strcmp(option, "stats") == 0){
-            writelog("USER CONSOLE STATS REQUEST\n");
+            printf("USER CONSOLE STATS REQUEST\n");
             
             //apresenta estatisticas referentes aos dados enviados pelos sensores
             //envia a mensagem para o console reader
@@ -54,7 +57,7 @@ int main(int argc, char *argv[]){
             //A user console recebe a mensagem e dá display na informaçao
             write(fd, option, sizeof(option));
             close(fd);
-            writelog("USER CONSOLE STATS RESPONSE\n");
+            printf("USER CONSOLE STATS RESPONSE\n");
         }
         else if (strcmp(option, "exit") == 0){
             writelog("USER CONSOLE EXIT\n");

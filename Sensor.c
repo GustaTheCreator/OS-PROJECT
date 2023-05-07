@@ -3,6 +3,13 @@
 
 #include "includes.h"
 
+void sigint_handler(int signo);
+void sigstp_handler(int signo);
+volatile sig_atomic_t sigint_received = 0;
+volatile sig_atomic_t sigstp_received = 0;
+int sigint = 0;
+int messages_sent = 0;
+
 //$ sensor {identificador do sensor} {intervalo entre envios em segundos(>=0)} {chave} {valor inteiro mínimo a ser enviado} {valor inteiro máximo a ser enviado}
 
 int main(int argc, char *argv[]) {
@@ -19,14 +26,13 @@ int main(int argc, char *argv[]) {
     s.minimo = atoi(argv[4]);
     s.max = atoi(argv[5]);
 
+    //verifica se o id e um valor inteiro superior a 0
     if (strlen(s.sensor_id) < MIN || strlen(s.sensor_id) > MAX){
         printf("INVALID SENSOR\n");
         exit(1);
     }
 
-    //a chave é uma string com tamanho entre 3 e 32 caracteres, contem digitos, caracteres alfabeticos e o caracter _
-    //serve para identificar o tipo de informação que está a ser enviada
-    //vai ser usada para agrupar os dados na memoria partilhada
+    //verfifica se a chave tem um tamanho entre 3 e 32 caracteres
     if (strlen(s.chave) < MIN || strlen(s.chave) > MAX){
         printf("INVALID KEY\n");
         exit(1);
@@ -55,6 +61,59 @@ int main(int argc, char *argv[]) {
 
     printf("SENSOR STARTING\n");
 
+    //instala o signal handler para SIGINT
+    signal(SIGINT, sigint_handler);
+
+    //instala o signal handler para SIGTSTP
+    signal(SIGTSTP, sigstp_handler);
+
+    //Open SENSOR_PIPE for writing
+    int fd;
+    // verifica se o pipe existe
+    if(access("SENSOR_PIPE", F_OK) == -1){
+        printf("SENSOR_PIPE DOES NOT EXIST\n");
+        exit(1);
+    }
+    fd = open("SENSOR_PIPE", O_WRONLY);
+    if(fd == -1){
+        printf("CANNOT OPEN SENSOR_PIPE FOR WRITING\n");
+        exit(1);
+    }
+
+    //envia informaoes para o sensor reader
+    while(!sigint){
+        //gera um numero random entre minimo e maximo
+        int valor = rand() % (s.max - s.minimo + 1) + s.minimo;
+
+        //formata a informacao a enviar em string "#sensor_id#chave#valor"
+        char info[100];
+        sprintf(info, "#%s#%s#%d", s.sensor_id, s.chave, valor);
+
+        //envia a informacao para o sensor reader
+        if(write(fd, info, strlen(info)) == -1){
+            printf("ERROR WRITING TO SENSOR_PIPE\n");
+            exit(1);
+        }
+        messages_sent++;
+        sleep(s.segundos);
+    }
     
-    return 0;
+    //liberta os recursos
+    close(fd);
+    exit(0);
+}
+
+//signal handler para SIGINT
+//termina o sensor
+void sigint_handler(int signo){
+    sigint_received = 1;
+    printf("SENSOR STOPPING\n");
+    exit(0);
+}
+
+//signal handler para SIGTSTP
+//apresenta o numero de mensagens enviadas
+void sigstp_handler(int signo){
+    printf("MESSAGES SENT: %d\n", messages_sent);
+    exit(0);
 }
