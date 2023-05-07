@@ -24,28 +24,18 @@ void writelog(char *msg) {
     pthread_mutex_unlock(&mutex_log);
 }
 
-void errorlog(FILE f,char *msg){
+void errorlog(char *msg){
     char *error = "ERROR: ";
     strcat(error, msg);
-    writelog(f,error);
+    writelog(error);
 }
 
-void handle_sigint(int signum) {
+void handle_sigint(int signum) { //TODO: terminar o programa
     //se receber um sinal SIGINT, termina o processo
     exit(0);
 }
 
-void handle_sigtstp(int signum) {
-    //se receber um sinal SIGTSTP, o processo deve apresentar o número de mensagens que enviou desde o inicio
-    //o número de mensagens enviadas é guardado no ficheiro com o nome do id do sensor
-    //abre o ficheiro para leitura
-    //lê o número de mensagens enviadas
-    //fecha o ficheiro
-    //apresenta o número de mensagens enviadas
-    exit(0);
-}
-
-int worker(int fd, worker_struct *worker) {
+int worker(int fd, worker_struct *worker) { //TODO
     while(1){
         if (read(pipeRead, &value, sizeof(value)) == -1) {
             exit(1);
@@ -62,7 +52,7 @@ int worker(int fd, worker_struct *worker) {
     }
 }
 
-int alertswatcher(){
+int alertswatcher(){ //TODO
     exit(0);
 }
 
@@ -124,7 +114,7 @@ void SensorReader(){
     exit(0);
 }
 
-void Dispatcher(int fd[2], worker_struct *workers){
+void Dispatcher(worker_struct *workers){
     while (1) {
         // Retira mensagem da fila interna
         pthread_mutex_lock(&queueMutex);
@@ -138,17 +128,28 @@ void Dispatcher(int fd[2], worker_struct *workers){
         char *msg = deQueue(q);
         // verifica se a cond de workersAvailable é verdadeira
         // se nao for, espera
-        while (workersAvailable == 0) {
+        while (available_workers == 0) {
             pthread_cond_wait(&workersAvailable, &queueMutex);
         }
-        write(fd[1], msg, strlen(msg));
+        // envia a mensagem para um worker disponivel
+        for (int i = 0; i < c.n_workers; i++) {
+            if (workers[i].fd == 0) {
+                // worker disponivel
+                // fecha o pipe de leitura
+                close(workers[i].fd[0]);
+                // envia a mensagem para o worker
+                write(workers[i].fd[1] msg, strlen(msg));
+                // marca o worker como ocupado
+                workers[i].status = 1;
+                available_workers--;
+                break;
+            }
+        }
         pthread_mutex_unlock(&queueMutex);
         //envia um sinal que a fila não está cheia
         pthread_cond_signal(&queueNotFull);
     }
-
-    
-    return NULL;
+    exit(0);
 }
 
 void CleanUp(){

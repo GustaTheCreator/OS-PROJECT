@@ -67,7 +67,6 @@ typedef struct Alert {
 
 typedef struct shared_memory {
     sensor_struct sensors[];
-    alert_struct alerts[];
 } shared_memory;
 
 
@@ -75,6 +74,8 @@ typedef struct worker_struct {
     //pid, disponibilidade
     pid_t pid;
     int status;
+    int fd[2];
+    sem_t* sem_worker = sem_open("sem_worker", O_CREAT, 0644, 0);
 } worker_struct;
 
 typedef struct queue {
@@ -91,6 +92,7 @@ shared_memory *shm;
 queue *q;
 worker_struct *workers;
 FILE *log_file;
+int msgid;
 int available_workers;
 int shmid;
 int fdConsole;

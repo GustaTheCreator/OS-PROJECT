@@ -66,6 +66,21 @@ int main(int argc, char *argv[]){
         exit(1);
     }
 
+    //initializes shared memory
+    shm->n_sensors = 0;
+    shm->n_alerts = 0;
+    shm->n_keys = 0;
+    shm->n_workers = 0;
+
+    //creates message queue
+    int msgid;
+    if (msgid = msgget(IPC_PRIVATE, IPC_CREAT | 0777) == -1){
+        errorlog("ERROR CREATING MESSAGE QUEUE\n");
+        shmdt(shm);
+        shmctl(shmid, IPC_RMID, NULL);
+        exit(1);
+    }
+
     //initialize semaphore
     if (sem_init(semaphore, 1, 1) == -1){
         errorlog("ERROR INITIALIZING SEMAPHORE\n");
@@ -107,6 +122,7 @@ int main(int argc, char *argv[]){
         unlink("CONSOLE_PIPE");
         exit(1);
     }
+    
     //initialize condition variables
     if(pthread_cond_init(cond, NULL) != 0){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
@@ -128,15 +144,6 @@ int main(int argc, char *argv[]){
 
     //initialize workers
     worker_struct *workers = malloc(c.n_workers*sizeof(worker));
-
-    // Inicializa pipes para workers
-    int workerPipes[MAX_WORKERS][2];
-    for (int i = 0; i < MAX_WORKERS; i++) {
-        if (pipe(workerPipes[i]) == -1) {
-            perror("Error creating worker pipe");
-            exit(1);
-        }
-    }
 
     //initialize threads
     pthread_t threads[3]; //dispatcher, sensor reader, console reader
@@ -206,16 +213,25 @@ int main(int argc, char *argv[]){
         exit(1);
     }
 
+    // Inicializa pipes para workers
+    int workerPipes[c.n_workers][2];
+    
     //initialize workers
     char str[100];
     for (int i = 0; i < c.n_workers; i++){
-        pid_t pid = fork();
+        pid_t pid_worker = fork();
         if(pid == 0){
             worker(int fd_worker[2], workers[i]);
         }
         else if(pid > 0){
-            workers[i].pid = pid;
+            if (pipe(workerPipes[i]) == -1) {
+            perror("Error creating worker pipe");
+            exit(1);
+            }
+            workers[i].fd -> workerPipes[i];
+            workers[i].pid = pid_worker;
             workers[i].status = 0;
+            sem_init(&workers[i].sem, 0, 0);
             sprintf(str, "WORKER %d READY\n", i+1);
             writelog(str);
         }
@@ -225,7 +241,7 @@ int main(int argc, char *argv[]){
             pthread_cancel(threads[1]);
             pthread_cancel(threads[2]);
             for (int j = 0; j < i; j++){
-                kill(pid, SIGKILL);
+                wait(NULL);
             }
             pthread_cond_destroy(cond);
             pthread_mutex_destroy(mutex);
@@ -235,7 +251,6 @@ int main(int argc, char *argv[]){
             exit(1);
         }
     }
-
 
     //wait for threads
     for (int i = 0; i < 3; i++){
