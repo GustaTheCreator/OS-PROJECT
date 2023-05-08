@@ -38,11 +38,12 @@ int main(int argc, char *argv[]){
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
+    sensor_list stats;
 
-    int fd == open("CONSOLE_PIPE", O_WRONLY);
+    int fd = open("CONSOLE_PIPE", O_WRONLY);
     if((fd == -1)){
         printf("ERROR OPENING CONSOLE_PIPE\n");
-        break;
+        exit(1);
     }
 
     ///enquanto o pipe não for fechado
@@ -59,10 +60,13 @@ int main(int argc, char *argv[]){
             sprintf(info, "USER CONSOLE %d STATS REQUEST", id_console);
             write(fd, info, sizeof(info));
             close(fd);
+
             //recebe a mensagem da message queue referente à user console
-            sensor_list stats = malloc(sizeof(sensor_list));
+            stats.count = 0;
+            stats.sensors= malloc(sizeof(sensor_struct) * c.max_sensors);
             //espera enquanto nao recebe a mensagem
-            while (msgrcv(msqid, &stats, sizeof(sensor_list), id_console, 0) == -1);
+            while (msgrcv(msgid, &stats, sizeof(sensor_list), id_console, 0) == -1);
+
             //atribui o numero de sensores
             int n_sensors = stats.count;
             //atribui o array de sensores

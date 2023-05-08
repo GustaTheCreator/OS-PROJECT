@@ -33,14 +33,11 @@
 #define MAX 32
 #define MIN 3
 
-sem_t* sem_console;
-pthread_mutex_t* mutex = PTHREAD_MUTEX_INITIALIZER;
-pthread_cond_t* cond = PTHREAD_COND_INITIALIZER;
-pthread_cond_t* workeravailable = PTHREAD_COND_INITIALIZER;
-pthread_mutex_t* queueMutex = PTHREAD_MUTEX_INITIALIZER;
-pthread_cond_t* queueNotEmpty = PTHREAD_COND_INITIALIZER;
-pthread_cond_t* queueNotFull = PTHREAD_COND_INITIALIZER;
-pthread_mutex_t* mutex_log = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t workeravailable = PTHREAD_COND_INITIALIZER;
+pthread_mutex_t queueMutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t queueNotEmpty = PTHREAD_COND_INITIALIZER;
+pthread_cond_t queueNotFull = PTHREAD_COND_INITIALIZER;
+pthread_mutex_t mutex_log = PTHREAD_MUTEX_INITIALIZER;
 
 typedef struct Config {
     int queue_size;
@@ -64,7 +61,7 @@ typedef struct Sensor {
 } sensor_struct;
 
 typedef struct Sensor_List {
-    sensor_struct *sensor;
+    sensor_struct *sensors;
     int count;
 } sensor_list;
 
@@ -97,7 +94,7 @@ typedef struct queue {
     int rear;
     int size;
     int count;
-    char string[200];  
+    char *string[200];
 } queue;
 
 //global variables
@@ -113,13 +110,16 @@ int fdConsole;
 int fdSensor;
 
 
-void writelog(FILE f, char *msg);
-void errorlog(FILE f, char *msg);
-void handle_sigint(int signum);
-void handle_sigtstp(int signum);
-int worker();
+void writelog(char *msg);
+void errorlog(char *msg);
+void handle_sigint_homeiot(int signum);
+int worker(worker_struct worker);
 int alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
 void CleanUp();
+void sigint_handler_sensor(int signo);
+void sigstp_handler_sensor(int signo);
+void enQueue(queue *q, char *value);
+char *deQueue(queue *q);

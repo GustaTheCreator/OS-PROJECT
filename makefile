@@ -1,12 +1,12 @@
 OBJS = Sensor.o UserConsole.o Home_iot.o Funcoes.o
 OUT	 = Sensor,UserConsole,Home_iot
 
-OBJS0	= Sensor.o Funcoes.o
-SOURCE0	= Sensor.c Funcoes.c
+OBJS0	= Sensor.o 
+SOURCE0	= Sensor.c 
 OUT0	= Sensor
 
-OBJS1	= UserConsole.o Funcoes.o
-SOURCE1	= UserConsole.c Funcoes.c
+OBJS1	= UserConsole.o
+SOURCE1	= UserConsole.c
 OUT1	= UserConsole
 
 OBJS2	= Home_iot.o Funcoes.o

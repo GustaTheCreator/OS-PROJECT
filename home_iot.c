@@ -22,6 +22,12 @@ int main(int argc, char *argv[]){
         exit(1);
     }
 
+    //initialize mutex_log
+    if (pthread_mutex_init(mutex_log, NULL) != 0){
+        printf("ERROR INITIALIZING MUTEX_LOG\n");
+        exit(1);
+    }
+
     writelog("----------------------------------------\n")
     writelog("HOME_IOT SIMULATOR STARTING\n");
     
@@ -134,6 +140,49 @@ int main(int argc, char *argv[]){
         unlink("CONSOLE_PIPE");
         exit(1);
     }
+
+    //initialize worker available condition variable
+    if(pthread_cond_init(workeravailable, NULL) != 0){
+        errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
+        pthread_mutex_destroy(mutex);
+        pthread_cond_destroy(cond);
+        sem_close(semaphore);
+        shmdt(shm);
+        shmctl(shmid, IPC_RMID, NULL);
+        unlink("SENSOR_PIPE");
+        unlink("CONSOLE_PIPE");
+        exit(1);
+    }
+
+    //initialize queue not full condition variable
+    if(pthread_cond_init(queueNotFull, NULL) != 0){
+        errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
+        pthread_mutex_destroy(mutex);
+        pthread_cond_destroy(cond);
+        pthread_cond_destroy(workeravailable);
+        sem_close(semaphore);
+        shmdt(shm);
+        shmctl(shmid, IPC_RMID, NULL);
+        unlink("SENSOR_PIPE");
+        unlink("CONSOLE_PIPE");
+        exit(1);
+    }
+
+    //initialize queue not empty condition variable
+    if(pthread_cond_init(queueNotEmpty, NULL) != 0){
+        errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
+        pthread_mutex_destroy(mutex);
+        pthread_cond_destroy(cond);
+        pthread_cond_destroy(workeravailable);
+        pthread_cond_destroy(queuenotfull);
+        sem_close(semaphore);
+        shmdt(shm);
+        shmctl(shmid, IPC_RMID, NULL);
+        unlink("SENSOR_PIPE");
+        unlink("CONSOLE_PIPE");
+        exit(1);
+    }
+
 
     //initialize queue
     queue *q = malloc(c.queue_size*sizeof(queue));

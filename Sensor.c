@@ -3,10 +3,7 @@
 
 #include "includes.h"
 
-void sigint_handler(int signo);
-void sigstp_handler(int signo);
-volatile sig_atomic_t sigint_received = 0;
-volatile sig_atomic_t sigstp_received = 0;
+volatile sig_atomic_t sigint_received_sensor = 0;
 int sigint = 0;
 int messages_sent = 0;
 
@@ -25,6 +22,11 @@ int main(int argc, char *argv[]) {
     s.chave = argv[3];
     s.minimo = atoi(argv[4]);
     s.max = atoi(argv[5]);
+    s.val_max_reg=0;
+    s.val_min_reg=0;
+    s.val_avg_reg=0;
+    s.count=0;
+    s.last_value=0;
 
     //verifica se o id e um valor inteiro superior a 0
     if (strlen(s.sensor_id) < MIN || strlen(s.sensor_id) > MAX){
@@ -62,10 +64,10 @@ int main(int argc, char *argv[]) {
     printf("SENSOR STARTING\n");
 
     //instala o signal handler para SIGINT
-    signal(SIGINT, sigint_handler);
+    signal(SIGINT, sigint_handler_sensor);
 
     //instala o signal handler para SIGTSTP
-    signal(SIGTSTP, sigstp_handler);
+    signal(SIGTSTP, sigstp_handler_sensor);
 
     //Open SENSOR_PIPE for writing
     int fd;
@@ -81,7 +83,7 @@ int main(int argc, char *argv[]) {
     }
 
     //envia informaoes para o sensor reader
-    while(!sigint){
+    while(sigint_received_sensor == 0){
         //gera um numero random entre minimo e maximo
         int valor = rand() % (s.max - s.minimo + 1) + s.minimo;
 
@@ -103,17 +105,15 @@ int main(int argc, char *argv[]) {
     exit(0);
 }
 
-//signal handler para SIGINT
-//termina o sensor
-void sigint_handler(int signo){
-    sigint_received = 1;
+//signal handler para SIGINT : termina o sensor
+void sigint_handler_sensor(int signo){
+    sigint_received_sensor = 1;
     printf("SENSOR STOPPING\n");
     exit(0);
 }
 
-//signal handler para SIGTSTP
-//apresenta o numero de mensagens enviadas
-void sigstp_handler(int signo){
+//signal handler para SIGTSTP : apresenta o numero de mensagens enviadas
+void sigstp_handler_sensor(int signo){
     printf("MESSAGES SENT: %d\n", messages_sent);
     exit(0);
 }
