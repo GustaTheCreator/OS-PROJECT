@@ -35,24 +35,31 @@ void handle_sigint(int signum) { //TODO: terminar o programa
     exit(0);
 }
 
-int worker(int fd, worker_struct *worker) { //TODO
+int worker(worker_struct worker) { //TODO
     while(1){
-        if (read(pipeRead, &value, sizeof(value)) == -1) {
-            exit(1);
-            }
-        //marca o worker como ocupado
-        worker->status = 1;
-        //processa a mensagem
+        //fecha o descritor de escrita do pipe
+        close(worker->fd[1]);
+        //lê a mensagem do pipe
+        char msg[200];
+        ssize_t bytesRead = read(worker->fd[0], msg, sizeof(msg));
+        if (bytesRead <= 0) {
+            errorlog("WORKER %d: ERROR READING FROM PIPE\n", worker->id);
+            break;
+        }
+        buffer[bytesRead] = '\0';
+        
 
-        //marca o worker como livre
-        worker->status = 0;
-        close(fd);
-        //envia um sinal ao dispatcher
-        pthread_cond_signal(&workersAvailable);
+
     }
+    exit(0);
 }
 
 int alertswatcher(){ //TODO
+    while(1){
+        //acede à memória partilhada
+        //verifica se existem alertas
+        
+    }
     exit(0);
 }
 
@@ -75,7 +82,7 @@ void ConsoleReader(){
             // Fila cheia, espera por espaço livre
             pthread_cond_wait(&queueNotFull, &queueMutex);
         }
-        enQueue(string);
+        enQueue(q, string);
         pthread_mutex_unlock(&queueMutex);
         //se a fila não estiver vazia, envia um sinal
         pthread_cond_signal(&queueNotEmpty);
@@ -106,7 +113,7 @@ void SensorReader(){
         }
         // adiciona a mensagem à fila
         pthread_mutex_lock(&queueMutex);
-        enQueue(string);
+        enQueue(q, string);
         pthread_mutex_unlock(&queueMutex);
         //envia um sinal que a fila não está vazia
         pthread_cond_signal(&queueNotEmpty);
@@ -114,7 +121,7 @@ void SensorReader(){
     exit(0);
 }
 
-void Dispatcher(worker_struct *workers){
+void Dispatcher(){
     while (1) {
         // Retira mensagem da fila interna
         pthread_mutex_lock(&queueMutex);

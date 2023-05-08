@@ -56,7 +56,17 @@ typedef struct Sensor {
     char *chave;
     int minimo;
     int max;
+    int val_max_reg;
+    int val_min_reg;
+    int val_avg_reg;
+    int count;
+    int last_value;
 } sensor_struct;
+
+typedef struct Sensor_List {
+    sensor_struct *sensor;
+    int count;
+} sensor_list;
 
 typedef struct Alert {
     char *id;
@@ -66,16 +76,20 @@ typedef struct Alert {
 } alert_struct;
 
 typedef struct shared_memory {
-    sensor_struct sensors[];
+    int n_alerts;
+    int n_sensors;
+    int n_keys;
+    int n_workers;
+    sensor_list sensors;
 } shared_memory;
 
 
 typedef struct worker_struct {
     //pid, disponibilidade
+    int id;
     pid_t pid;
     int status;
     int fd[2];
-    sem_t* sem_worker = sem_open("sem_worker", O_CREAT, 0644, 0);
 } worker_struct;
 
 typedef struct queue {

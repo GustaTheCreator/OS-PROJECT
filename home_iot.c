@@ -150,7 +150,7 @@ int main(int argc, char *argv[]){
 
     //thread for dispatcher
     // Dispatcher(q, workers, fd_worker);
-    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, (void *)fd_worker != 0)){
+    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, NULL != 0)){
         errorlog("ERROR CREATING DISPATCHER THREAD\n");
         pthread_cond_destroy(cond);
         pthread_mutex_destroy(mutex);
@@ -228,10 +228,10 @@ int main(int argc, char *argv[]){
             perror("Error creating worker pipe");
             exit(1);
             }
+            workers[i].id = i+1;
             workers[i].fd -> workerPipes[i];
             workers[i].pid = pid_worker;
             workers[i].status = 0;
-            sem_init(&workers[i].sem, 0, 0);
             sprintf(str, "WORKER %d READY\n", i+1);
             writelog(str);
         }

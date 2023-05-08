@@ -38,55 +38,64 @@ int main(int argc, char *argv[]){
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
+
     int fd == open("CONSOLE_PIPE", O_WRONLY);
     if((fd == -1)){
         printf("ERROR OPENING CONSOLE_PIPE\n");
         break;
     }
-    while(1){
+
+    ///enquanto o pipe não for fechado
+    while(fd != -1){
+
         printf("> ");
         scanf("%s", option);
+        char *info = malloc(sizeof(char) * 30);
+
         if (strcmp(option, "stats") == 0){
             printf("USER CONSOLE STATS REQUEST\n");
             
-            //apresenta estatisticas referentes aos dados enviados pelos sensores
-            //envia a mensagem para o console reader
-            //o console reader mete a request na internal queue
-            //o dispacher lê a internal queue e manda o request para os workers
-            //os workers retiram a informação da shared memory e enviam na message queue
-            //A user console recebe a mensagem e dá display na informaçao
-            write(fd, option, sizeof(option));
+            //formata a mensagem
+            sprintf(info, "USER CONSOLE %d STATS REQUEST", id_console);
+            write(fd, info, sizeof(info));
             close(fd);
+            //recebe a mensagem da message queue referente à user console
+            sensor_list stats = malloc(sizeof(sensor_list));
+            //espera enquanto nao recebe a mensagem
+            while (msgrcv(msqid, &stats, sizeof(sensor_list), id_console, 0) == -1);
+            //atribui o numero de sensores
+            int n_sensors = stats.count;
+            //atribui o array de sensores
+            sensor_struct *sensors = stats.sensors;
+            //apresenta as estatisticas
             printf("USER CONSOLE STATS RESPONSE\n");
+            printf("KEY        LAST   MIN   MAX   AVG   COUNT\n");
+            for(int i = 0; i < stats.count; i++){
+                printf("%s   %d   %d   %d   %d   %d\n", sensors[i].key, sensors[i].last, sensors[i].val_max_reg, sensors[i].val_min_reg, sensors[i].val_avg_reg, sensors[i].count);
+            }
         }
+
         else if (strcmp(option, "exit") == 0){
-            writelog("USER CONSOLE EXIT\n");
+            printf("USER CONSOLE EXIT REQUEST\n");
+            close(fd);
             break;
         }
+
         else if (strcmp(option, "reset") == 0){
-            writelog("USER CONSOLE RESET REQUEST\n");
-            //limpa todas as estatisticas calculadas até ao momento pelo sistema (relativa a todos os sensores, criados por qualquer user console)
-            //envia a mensagem para o dispatcher
-            //o dispatcher envia a mensagem para o sensor reader
-            //o sensor reader envia a mensagem para o console reader
-            //o console reader envia a mensagem para o user console
-            //o user console limpa as estatisticas
-            write(fd, option, sizeof(option));
+            printf("OK\n");
+            sprintf(info, "USER CONSOLE %d RESET REQUEST", id_console);
+            write(fd, info, sizeof(info));
             close(fd);
-            writelog("USER CONSOLE RESET RESPONSE\n");
         }
+
         else if (strcmp(option, "sensors") == 0){
-            writelog("USER CONSOLE SENSORS REQUEST\n");
-            //lista todos os sensors que eniaram dados ao sistema
-            //envia a mensagem para o dispatcher
-            //o dispatcher envia a mensagem para o sensor reader
-            //o sensor reader envia a mensagem para o console reader
-            //o console reader envia a mensagem para o user console
-            //o user console apresenta a lista de sensores
+            printf("USER CONSOLE SENSORS REQUEST\n");
+            
             write(fd, option, sizeof(option));
             close(fd);
-            writelog("USER CONSOLE SENSORS RESPONSE\n");
+            printf("USER CONSOLE SENSORS RESPONSE\n");
         }
+
         else if (strcmp(option, "add_alert") == 0){
             writelog("USER CONSOLE ADD ALERT REQUEST\n");
             // adiciona uma nova regra de alerta ao sistema
@@ -126,6 +135,7 @@ int main(int argc, char *argv[]){
                 writelog("USER CONSOLE ADD ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
+
         else if (strcmp(option, "remove_alert") == 0){
             writelog("USER CONSOLE REMOVE ALERT REQUEST\n");
             //remove uma regra de alerta do sistema
@@ -150,6 +160,7 @@ int main(int argc, char *argv[]){
                 writelog("USER CONSOLE REMOVE ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
+
         else if (strcmp(option, "list_alerts") == 0){
             writelog("USER CONSOLE LIST ALERTS REQUEST\n");
             //lista todas as regras que existem no sistema
@@ -162,6 +173,7 @@ int main(int argc, char *argv[]){
             close(fd);
             writelog("USER CONSOLE LIST ALERTS RESPONSE\n");
             }
+        
         else{
             errorlog("INVALID OPTION\n");
         }
