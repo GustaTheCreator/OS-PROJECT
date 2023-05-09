@@ -28,6 +28,7 @@
 #define MIN 3
 
 sem_t semaphore;
+sem_t* sensor_sem;
 pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
 pthread_cond_t workeravailable = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t queueMutex = PTHREAD_MUTEX_INITIALIZER;
@@ -59,7 +60,6 @@ typedef struct Sensor_List {
 typedef struct Sensor_Value {
     char *chave;
     int *values;
-    int count;
 } sensor_value;
 
 typedef struct Alert {
@@ -80,6 +80,7 @@ typedef struct shared_memory {
     int n_keys;
     int n_workers;
     sensor_value *sensors;
+    char **sensor_ids;
 } shared_memory;
 
 typedef struct worker_struct {
@@ -113,7 +114,7 @@ int fdSensor;
 void writelog(char *msg);
 void errorlog(char *msg);
 void handle_sigint_homeiot(int signum);
-int worker(worker_struct worker);
+void worker(worker_struct *worker);
 int alertswatcher();
 void ConsoleReader();
 void Dispatcher();

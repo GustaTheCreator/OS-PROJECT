@@ -20,6 +20,32 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
 
+    //Open SENSOR_PIPE for writing
+    int fd;
+    // verifica se o pipe existe
+    if(access("SENSOR_PIPE", F_OK) == -1){
+        printf("SENSOR_PIPE DOES NOT EXIST\n");
+        exit(1);
+    }
+    fd = open("SENSOR_PIPE", O_WRONLY);
+    if(fd == -1){
+        printf("CANNOT OPEN SENSOR_PIPE FOR WRITING\n");
+        exit(1);
+    }
+
+    //verifica se o semaforo existe
+    if(access("SENSOR_SEM", F_OK) == -1){
+        printf("SENSOR_SEM DOES NOT EXIST\n");
+        exit(1);
+    }
+
+    //verifica se o semaforo esta bloqueado
+    if(sem_trywait(sensor_sem) == -1){
+        printf("SENSOR SEMAPHORE IS LOCKED\n");
+        exit(1);
+    }
+    //decrementa o semaforo
+    //sem_wait(sensor_sem);
     sensor_struct s;
     s.sensor_id = argv[1];
     s.segundos = atoi(argv[2]);
@@ -68,19 +94,6 @@ int main(int argc, char *argv[]) {
     //instala o signal handler para SIGTSTP
     signal(SIGTSTP, sigstp_handler_sensor);
 
-    //Open SENSOR_PIPE for writing
-    int fd;
-    // verifica se o pipe existe
-    if(access("SENSOR_PIPE", F_OK) == -1){
-        printf("SENSOR_PIPE DOES NOT EXIST\n");
-        exit(1);
-    }
-    fd = open("SENSOR_PIPE", O_WRONLY);
-    if(fd == -1){
-        printf("CANNOT OPEN SENSOR_PIPE FOR WRITING\n");
-        exit(1);
-    }
-
     //envia informaoes para o sensor reader
     while(sigint_received_sensor == 0){
         //gera um numero random entre minimo e maximo
@@ -106,6 +119,7 @@ int main(int argc, char *argv[]) {
     close(fd);
     free(s.sensor_id);
     free(s.chave);
+    sem_post(sensor_sem);
     exit(0);
 }
 

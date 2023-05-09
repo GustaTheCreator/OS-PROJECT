@@ -1,0 +1,1 @@
+atualizar as cenas a fechar nas funcoes na home_iot

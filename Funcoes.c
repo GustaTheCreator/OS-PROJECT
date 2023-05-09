@@ -35,13 +35,18 @@ void handle_sigint_homeiot(int signum) { //TODO: terminar o programa
     exit(0);
 }
 
-int worker(worker_struct worker) { //TODO
+void worker(worker_struct *worker) { //TODO
     while(1){
         //fecha o descritor de escrita do pipe
-        close(worker.fd[1]);
+        close(worker->writefd);
+        //altera o status do worker para 1
+        worker->status = 1;
         //lê a mensagem do pipe
         char msg[200];
-        ssize_t bytesRead = read(worker.fd[0], msg, sizeof(msg));
+        char info[200];
+        sprintf(info, "WORKER %d: WAITING FOR MESSAGE\n", worker.id);
+        writelog(info);
+        ssize_t bytesRead = read(worker->readfd, msg, sizeof(msg));
         if (bytesRead <= 0) {
             char error[200];
             sprintf(error, "WORKER %d: ERROR READING FROM PIPE\n", worker.id);
@@ -49,8 +54,6 @@ int worker(worker_struct worker) { //TODO
             break;
         }
         msg[bytesRead] = '\0';
-        //worker fica ocupado
-        worker->status = 1;
         //processa a mensagem
         char *token = strtok(msg, "#");
         //se a mensagem for de um user console
@@ -62,6 +65,9 @@ int worker(worker_struct worker) { //TODO
             char *command = token;
             //se o comando for "STATS"
             if(strcmp(command, "STATS") == 0){//TODO
+                //envia a mensagem para o user console
+                //atraves da message queue
+                //com a lista de sensores da shared memory
             }
             //se o comando for "RESET"
             else if(strcmp(command, "RESET") == 0){//TODO
@@ -91,25 +97,33 @@ int worker(worker_struct worker) { //TODO
             //adiciona o valor à memória partilhada, agrupa os valores por chave
             //se a chave existir, adiciona o valor a um array
             while(1){
-                for(int i = 0; i < shm->n_sensors; i++){
-                    sensor_value sensor = shm->sensors[i];
-                    if(strcmp(sensor->chave, chave) == 0){
-                        sensor->values[sensor->count] = value;
-                        sensor->count++;
-                        shm->sensors[i] = sensor;
-                        shm->n_sensors++;
-                        free(sensor);
-                        break;
+                //procura a chave na memória partilhada
+                //se a chave não existir, cria uma nova chave
+                //se a chave existir, adiciona o valor a um array
+                //se o numero maximo de sensores for atingido, nao cria o sensor
+                if(shm->n_sensors < c.max_sensors){
+                    for(int i = 0; i < shm->n_sensors; i++){
+                        if(strcmp(chave, shm->sensors[i].chave) == 0){
+                            //adiciona o valor a um array
+                            shm->sensors[i].values[shm->sensors[i].n_values] = value;
+                            shm->n_sensors++;
+                            break;
+                        }
+                        //se a chave não existir, cria uma nova chave
+                        else if(i == shm->n_sensors - 1){
+                            strcpy(shm->sensors[shm->n_sensors].chave, chave);
+                            shm->sensors[shm->n_sensors].values[0] = value;
+                            shm->n_sensors++;
+                            break;
+                        }
                     }
                 }
-                if(shm->n_sensors < c->max_sensors){
-                    sensor_value novo = malloc(sizeof(sensor_value));
-                    novo->id = id;
-                    novo->values[0] = value;
-                    shm->sensors[shm->n_sensors] = novo;
-                    shm->n_sensors++;
-                    free(novo);
-                } 
+                else{
+                    char error[200];
+                    sprintf(error, "WORKER %d: MAX NUMBER OF SENSORS REACHED\n", worker.id);
+                    errorlog(error);
+                    break;
+                }
             }
         }
         //worker fica livre
@@ -171,7 +185,7 @@ void SensorReader(){
     {
         ssize_t bytesRead = read(fd, string, sizeof(string));
         if (bytesRead <= 0) {
-            perror("Error reading from console pipe");
+            errorlog("ERROR READING FROM SENSOR PIPE\n");
             break;
         }
         string[bytesRead] = '\0';
@@ -179,6 +193,10 @@ void SensorReader(){
         if (q->count == c.queue_size) {
             continue;
         }
+        // a informação recebida é do tipo "SENSOR_ID#CHAVE#VALUE"
+        // se o numero de sensores for igual ao maximo e o sensor nao existir, elimina a mensagem
+        if (shm->n_sensors == c.max_sensors) {
+        }   
         // adiciona a mensagem à fila
         pthread_mutex_lock(&queueMutex);
         enQueue(string);

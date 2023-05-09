@@ -7,7 +7,7 @@
 
 //$ home_iot {config_file}
 
-int main(int argc, char *argv[]){
+int main(int argc, char *a  rgv[]){
 
     //validates number of arguments
     if (argc != 2) {
@@ -85,6 +85,16 @@ int main(int argc, char *argv[]){
         errorlog("ERROR CREATING MESSAGE QUEUE\n");
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
+        exit(1);
+    }
+
+    //creates sensor semaphore
+    sem_t* sensor_sem = sem_open("SENSOR_SEM", O_CREAT | O_EXCL, 0777, c.max_sensors);
+    if (sensor_sem == SEM_FAILED){
+        errorlog("ERROR CREATING SENSOR_SEM\n");
+        shmdt(shm);
+        shmctl(shmid, IPC_RMID, NULL);
+        msgctl(msgid, IPC_RMID, NULL);
         exit(1);
     }
 
@@ -296,8 +306,8 @@ int main(int argc, char *argv[]){
             exit(1);
             }
             workers[i].id = i+1;
-            workers[i].writefd = workerPipes[i][1];
-            workers[i].readfd = workerPipes[i][0];
+            workers[i].writefd = workerPipes[i][1]; //write end of pipe
+            workers[i].readfd = workerPipes[i][0]; //read end of pipe
             workers[i].status = 0;
             sprintf(str, "WORKER %d READY\n", i+1);
             writelog(str);
