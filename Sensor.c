@@ -7,12 +7,16 @@ volatile sig_atomic_t sigint_received_sensor = 0;
 int sigint = 0;
 int messages_sent = 0;
 
+void sigint_handler_sensor(int signum);
+void sigstp_handler_sensor(int signo);
+
 //$ sensor {identificador do sensor} {intervalo entre envios em segundos(>=0)} {chave} {valor inteiro mínimo a ser enviado} {valor inteiro máximo a ser enviado}
 
 int main(int argc, char *argv[]) {
     //verifica o número de argumentos
     if (argc != 6) {
         printf("INVALID NUMBER OF ARGUMENTS\n");
+        printf("Usage: ./sensor {id} {intervalo de envios} {key} {valor min} {valor max}\n");
         exit(1);
     }
 
@@ -22,11 +26,6 @@ int main(int argc, char *argv[]) {
     s.chave = argv[3];
     s.minimo = atoi(argv[4]);
     s.max = atoi(argv[5]);
-    s.val_max_reg=0;
-    s.val_min_reg=0;
-    s.val_avg_reg=0;
-    s.count=0;
-    s.last_value=0;
 
     //verifica se o id e um valor inteiro superior a 0
     if (strlen(s.sensor_id) < MIN || strlen(s.sensor_id) > MAX){
@@ -91,17 +90,22 @@ int main(int argc, char *argv[]) {
         char info[100];
         sprintf(info, "#%s#%s#%d", s.sensor_id, s.chave, valor);
 
+        printf("Value: %d\n", valor);
+
         //envia a informacao para o sensor reader
         if(write(fd, info, strlen(info)) == -1){
             printf("ERROR WRITING TO SENSOR_PIPE\n");
             exit(1);
         }
+
         messages_sent++;
         sleep(s.segundos);
     }
     
     //liberta os recursos
     close(fd);
+    free(s.sensor_id);
+    free(s.chave);
     exit(0);
 }
 

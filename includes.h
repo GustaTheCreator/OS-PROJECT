@@ -4,35 +4,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
-#include <sys/wait.h>
-#include <sys/stat.h>
-#include <fcntl.h>
-#include <errno.h>
-#include <signal.h>
+#include <time.h>
 #include <pthread.h>
 #include <semaphore.h>
+#include <signal.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
-#include <time.h>
 #include <sys/types.h>
-#include <sys/msg.h>
-#include <sys/sem.h>
-#include <sys/mman.h>
-#include <sys/time.h>
-#include <sys/resource.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <netdb.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <stdbool.h>
 #include <ctype.h>
 #include <unistd.h>
-#include <sys/un.h>
-#include <fcntl.h>
+#include <errno.h>
+#include <sys/msg.h>
+#include <sys/sem.h>
+#include <semaphore.h>
+
+
 
 #define MAX 32
 #define MIN 3
 
+sem_t semaphore;
+pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
 pthread_cond_t workeravailable = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t queueMutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t queueNotEmpty = PTHREAD_COND_INITIALIZER;
@@ -53,11 +49,6 @@ typedef struct Sensor {
     char *chave;
     int minimo;
     int max;
-    int val_max_reg;
-    int val_min_reg;
-    int val_avg_reg;
-    int count;
-    int last_value;
 } sensor_struct;
 
 typedef struct Sensor_List {
@@ -70,7 +61,17 @@ typedef struct Alert {
     char *chave;
     int minimo;
     int max;
+    int val_max_reg;
+    int val_min_reg;
+    int val_avg_reg;
+    int count;
+    int last_value;
 } alert_struct;
+
+typedef struct Alert_List {
+    alert_struct *alerts;
+    int count;
+} alert_list;
 
 typedef struct shared_memory {
     int n_alerts;
@@ -86,7 +87,8 @@ typedef struct worker_struct {
     int id;
     pid_t pid;
     int status;
-    int fd[2];
+    int writefd;
+    int readfd;
 } worker_struct;
 
 typedef struct queue {
@@ -118,8 +120,5 @@ int alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
-void CleanUp();
-void sigint_handler_sensor(int signo);
-void sigstp_handler_sensor(int signo);
 void enQueue(queue *q, char *value);
 char *deQueue(queue *q);
