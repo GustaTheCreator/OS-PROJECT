@@ -49,9 +49,71 @@ int worker(worker_struct worker) { //TODO
             break;
         }
         msg[bytesRead] = '\0';
-        
-
-
+        //worker fica ocupado
+        worker->status = 1;
+        //processa a mensagem
+        char *token = strtok(msg, "#");
+        //se a mensagem for de um user console
+        //formato da mensagem: "USER_CONSOLE#ID#COMMANDO"
+        if (strcmp(token, "USER_CONSOLE") == 0){
+            token = strtok(NULL, "#");
+            int id = atoi(token);
+            token = strtok(NULL, "#");
+            char *command = token;
+            //se o comando for "STATS"
+            if(strcmp(command, "STATS") == 0){//TODO
+            }
+            //se o comando for "RESET"
+            else if(strcmp(command, "RESET") == 0){//TODO
+            }
+            //se o comando for "SENSORS"
+            else if(strcmp(command, "SENSORS") == 0){//TODO
+            }
+            //se o comando for "ADD_ALERT"
+            else if(strcmp(command, "ADD_ALERT") == 0){//TODO
+            }
+            //se o comando for "REMOVE_ALERT"
+            else if(strcmp(command, "REMOVE_ALERT") == 0){//TODO
+            }
+            //se o comando for "LIST_ALERTS"
+            else if(strcmp(command, "LIST_ALERTS") == 0){//TODO
+            }
+        }
+        //se a mensagem for de um sensor
+        //formato da mensagem: "SENSOR_ID#CHAVE#VALUE"
+        else{
+            token = strtok(NULL, "#");
+            char *id = token;
+            token = strtok(NULL, "#");
+            char *chave = token;
+            token = strtok(NULL, "#");
+            char *value = token;
+            //adiciona o valor à memória partilhada, agrupa os valores por chave
+            //se a chave existir, adiciona o valor a um array
+            while(1){
+                for(int i = 0; i < shm->n_sensors; i++){
+                    sensor_value sensor = shm->sensors[i];
+                    if(strcmp(sensor->chave, chave) == 0){
+                        sensor->values[sensor->count] = value;
+                        sensor->count++;
+                        shm->sensors[i] = sensor;
+                        shm->n_sensors++;
+                        free(sensor);
+                        break;
+                    }
+                }
+                if(shm->n_sensors < c->max_sensors){
+                    sensor_value novo = malloc(sizeof(sensor_value));
+                    novo->id = id;
+                    novo->values[0] = value;
+                    shm->sensors[shm->n_sensors] = novo;
+                    shm->n_sensors++;
+                    free(novo);
+                } 
+            }
+        }
+        //worker fica livre
+        worker->status = 0;  
     }
     exit(0);
 }

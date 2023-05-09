@@ -8,7 +8,7 @@ int sigint = 0;
 int messages_sent = 0;
 
 void sigint_handler_sensor(int signum);
-void sigstp_handler_sensor(int signo);
+void sigstp_handler_sensor(int signum);
 
 //$ sensor {identificador do sensor} {intervalo entre envios em segundos(>=0)} {chave} {valor inteiro mínimo a ser enviado} {valor inteiro máximo a ser enviado}
 
@@ -86,7 +86,7 @@ int main(int argc, char *argv[]) {
         //gera um numero random entre minimo e maximo
         int valor = rand() % (s.max - s.minimo + 1) + s.minimo;
 
-        //formata a informacao a enviar em string "#sensor_id#chave#valor"
+        //formata a informacao a enviar em string "sensor_id#chave#valor"
         char info[100];
         sprintf(info, "#%s#%s#%d", s.sensor_id, s.chave, valor);
 

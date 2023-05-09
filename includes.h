@@ -49,17 +49,18 @@ typedef struct Sensor {
     char *chave;
     int minimo;
     int max;
-    int last_reg;
-    int min_reg;
-    int max_reg;
-    int avg_reg;
-    int count;
 } sensor_struct;
 
 typedef struct Sensor_List {
     sensor_struct *sensors;
     int count;
 } sensor_list;
+
+typedef struct Sensor_Value {
+    char *chave;
+    int *values;
+    int count;
+} sensor_value;
 
 typedef struct Alert {
     char *id;
@@ -78,7 +79,7 @@ typedef struct shared_memory {
     int n_sensors;
     int n_keys;
     int n_workers;
-    sensor_list sensors;
+    sensor_value *sensors;
 } shared_memory;
 
 typedef struct worker_struct {
