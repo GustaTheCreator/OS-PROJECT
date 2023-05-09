@@ -49,6 +49,11 @@ typedef struct Sensor {
     char *chave;
     int minimo;
     int max;
+    int last_reg;
+    int min_reg;
+    int max_reg;
+    int avg_reg;
+    int count;
 } sensor_struct;
 
 typedef struct Sensor_List {
@@ -59,13 +64,8 @@ typedef struct Sensor_List {
 typedef struct Alert {
     char *id;
     char *chave;
-    int minimo;
+    int min;
     int max;
-    int val_max_reg;
-    int val_min_reg;
-    int val_avg_reg;
-    int count;
-    int last_value;
 } alert_struct;
 
 typedef struct Alert_List {
@@ -91,11 +91,9 @@ typedef struct worker_struct {
 } worker_struct;
 
 typedef struct queue {
-    int front;
-    int rear;
+    char **array;
     int size;
     int count;
-    char *string[200];
 } queue;
 
 //global variables
@@ -119,5 +117,4 @@ int alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
-void enQueue(queue *q, char *value);
-char *deQueue(queue *q);
+void deQueue();

@@ -109,8 +109,9 @@ int main(int argc, char *argv[]){
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
-    alert_list stats;
+    sensor_list stats;
     sensor_list sensors;
+    alert_list alerts_print;
     char *info = malloc(sizeof(char) * 50);
 
     //verifica se o pipe existe
@@ -147,16 +148,22 @@ int main(int argc, char *argv[]){
 
             //recebe a mensagem da message queue referente à user console
             stats.count = 0;
-            stats.alerts = malloc(sizeof(sensor_struct) * c.max_alerts);
+            stats.sensors = malloc(sizeof(sensor_list)+c.max_sensors*sizeof(sensor_struct));
             //espera enquanto nao recebe a mensagem
             while (msgrcv(msgid, &stats, sizeof(sensor_list), id_console, 0) == -1);
 
             //apresenta as estatisticas
             printf("USER CONSOLE STATS RESPONSE\n");
             printf("KEY        LAST   MIN   MAX   AVG   COUNT\n");
-            for(int i = 0; i < stats.count; i++){
-                printf("%s   %d   %d   %d   %d   %d\n", stats.alerts[i].chave, stats.alerts[i].last_value, stats.alerts[i].val_min_reg, stats.alerts[i].val_max_reg, stats.alerts[i].val_avg_reg, stats.alerts[i].count);
+            if (stats.count == 0){
+                printf("NO DATA\n");
             }
+            else{
+                for (int i = 0; i < stats.count; i++){
+                    printf("%s      %d   %d   %d   %d   %d\n", stats.sensors[i].chave, stats.sensors[i].last_reg, stats.sensors[i].min_reg, stats.sensors[i].max_reg, stats.sensors[i].avg_reg, stats.sensors[i].count);
+                }
+            }
+            
         }
 
         else if (strcmp(option, "exit") == 0){
@@ -169,7 +176,6 @@ int main(int argc, char *argv[]){
             printf("OK\n");
             sprintf(info, "USER_CONSOLE#%d#RESET", id_console);
             write(fd, info, sizeof(info));
-            close(fd);
         }
 
         else if (strcmp(option, "sensors") == 0){
@@ -223,11 +229,20 @@ int main(int argc, char *argv[]){
                     while ((getchar()) != '\n');
                     continue;
                 }
-                char *strpipe = malloc(sizeof(char) * 200);
-                sprintf(strpipe, "%s %s %s %d %d",option, id, key, min, max);
-                write(fd, strpipe, sizeof(strpipe));
-                close(fd);
-                printf("USER CONSOLE ADD ALERT RESPONSE SUCCESSFULLY\n");
+                sprintf(info, "USER_CONSOLE#%d#ADD_ALERT#%s#%s#%d#%d", id_console, id, key, min, max);
+                write(fd, info, sizeof(info));
+                char *resposta = malloc(sizeof(char) * 50);
+                while (msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0) == -1);
+                printf("USER CONSOLE ADD ALERT RESPONSE\n");
+                if (strcmp(resposta, "OK") == 0){
+                    printf("OK\n");
+                }
+                else if (strcmp(resposta, "ERROR_ALERTS_EXCEED") == 0){
+                    printf("ERROR: NUMBER OF ALERTS EXCEED\n");
+                }
+                else if (strcmp(resposta, "ERROR_ALREADY_EXISTS") == 0){
+                    printf("ERROR: ALERT ALREADY EXISTS\n");
+                }
             }
         }
 
@@ -242,33 +257,41 @@ int main(int argc, char *argv[]){
                 continue;
             }
             else {
-                //envia a mensagem para o dispatcher
-                //o dispatcher envia a mensagem para o sensor reader
-                //o sensor reader envia a mensagem para o console reader
-                //o console reader envia a mensagem para o user console
-                //o user console remove a regra de alerta
                 scanf("%s",id);
-                strpipe = malloc(sizeof(char) * 200);
-                sprintf(strpipe, "%s %s",option, id);
-                write(fd, strpipe, sizeof(strpipe));
-                printf("USER CONSOLE REMOVE ALERT RESPONSE SUCCESSFULLY\n");
+                sprintf(info, "USER_CONSOLE#%d#REMOVE_ALERT#%s", id_console, id);
+                write(fd, info, sizeof(info));
+                //recebe a mensagem da message queue referente à user console
+                char *resposta = malloc(sizeof(char) * 50);
+                while (msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0) == -1);
+                printf("USER CONSOLE REMOVE ALERT RESPONSE\n");
+                if (strcmp(resposta, "ERROR_NOT_EXISTS") == 0){
+                    printf("ERROR: ALERT DOES NOT EXIST\n");
+                }
+                else if (strcmp(resposta, "OK") == 0){
+                    printf("OK\n");
+                }
             }
         }
 
         else if (strcmp(option, "list_alerts") == 0){
             printf("USER CONSOLE LIST ALERTS REQUEST\n");
-            //lista todas as regras que existem no sistema
-            //envia a mensagem para o dispatcher
-            //o dispatcher envia a mensagem para o sensor reader
-            //o sensor reader envia a mensagem para o console reader
-            //o console reader envia a mensagem para o user console
-            //o user console apresenta a lista de regras de alerta
-            write(fd, option, sizeof(option));
+            sprintf(info, "USER_CONSOLE#%d#LIST_ALERTS", id_console);
+            write(fd, info, sizeof(info));
+            //recebe a mensagem da message queue referente à user console
+            alerts_print.count = 0;
+            alerts_print.alerts = malloc(sizeof(alert_struct) * c.max_alerts);
+            //espera enquanto nao recebe a mensagem
+            while (msgrcv(msgid, &alerts_print, sizeof(alert_list)+c.max_alerts*sizeof(alert_struct), id_console, 0) == -1);
             printf("USER CONSOLE LIST ALERTS RESPONSE\n");
+            printf("ID       KEY        MIN   MAX\n");
+            if (alerts_print.count > 0){
+                for(int i = 0; i < alerts_print.count; i++){
+                    printf("%s   %s   %d   %d\n", alerts_print.alerts[i].id, alerts_print.alerts[i].key, alerts_print.alerts[i].min, alerts_print.alerts[i].max);
+                }
             }
-        
-        else{
-            printf("INVALID OPTION\n");
+            else{
+                printf("\nNO ALERTS\n");
+            }
         }
     }
     if(fd != -1){

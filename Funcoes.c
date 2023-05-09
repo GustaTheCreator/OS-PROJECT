@@ -69,22 +69,26 @@ void ConsoleReader(){
     char string[200];
     int fd;
     fd = open("CONSOLE_PIPE", O_RDONLY);
+    if ((fd == -1)) {
+        errorlog("ERROR OPENING CONSOLE PIPE\n");
+        exit(1);
+    }
     while (1) {
         // Lê mensagem do named pipe
         ssize_t bytesRead = read(fd, string, sizeof(string));
         if (bytesRead <= 0) {
-            perror("Error reading from console pipe");
+            errorlog("ERROR READING FROM CONSOLE PIPE\n");
             break;
         }
         string[bytesRead] = '\0';
         
         // Adiciona mensagem na fila interna
         pthread_mutex_lock(&queueMutex);
-        while (q->count == c.queue_size) {
+        while (q->count == c.queue_size){
             // Fila cheia, espera por espaço livre
             pthread_cond_wait(&queueNotFull, &queueMutex);
         }
-        enQueue(q, string);
+        enQueue(string);
         pthread_mutex_unlock(&queueMutex);
         //se a fila não estiver vazia, envia um sinal
         pthread_cond_signal(&queueNotEmpty);
@@ -96,9 +100,9 @@ void SensorReader(){
     //OPEN SENSOR_PIPE FOR READING
     char string[200];
     // recebe a mensagem do named pipe
-    int fd;
-    if ((fd = open("SENSOR_PIPE", O_RDONLY)) < 0) {
-        perror("Error opening SENSOR_PIPE");
+    int fd = open("SENSOR_PIPE", O_RDONLY);
+    if (fd == -1) {
+        errorlog("ERROR OPENING SENSOR PIPE\n");
         exit(1);
     }
     while (1)
@@ -115,7 +119,7 @@ void SensorReader(){
         }
         // adiciona a mensagem à fila
         pthread_mutex_lock(&queueMutex);
-        enQueue(q, string);
+        enQueue(string);
         pthread_mutex_unlock(&queueMutex);
         //envia um sinal que a fila não está vazia
         pthread_cond_signal(&queueNotEmpty);
@@ -125,6 +129,8 @@ void SensorReader(){
 
 void Dispatcher(){
     while (1) {
+        char *token;
+        char string[200] = "";
         // Retira mensagem da fila interna
         pthread_mutex_lock(&queueMutex);
         if (q->count == 0) {
@@ -133,13 +139,30 @@ void Dispatcher(){
             pthread_cond_wait(&queueNotEmpty, &queueMutex);
             continue;
         }
-        // Retira mensagem da fila
-        char *msg = deQueue(q);
+
+        //procura mensagens da userconsole na queue
+        for (int i = 0; i < q->count; i++) {
+            token = strtok(q->array[i], "#");
+            if (strcmp(token, "USER_CONSOLE") == 0) {
+                //mensagem da userconsole
+                strcpy(string, q->array[i]);
+                //remove a mensagem da queue
+                deQueue(q);
+                break;
+            }
+        }
+        //se não encontrar mensagens da userconsole, dá strcpy à primeira mensagem da queue
+        if (strcmp(string, "") == 0) {
+            strcpy(string, q->array[0]);
+            deQueue(q);
+        }
+
         // verifica se a cond de workersAvailable é verdadeira
         // se nao for, espera
         while (available_workers == 0) {
             pthread_cond_wait(&workeravailable, &queueMutex);
         }
+
         // envia a mensagem para um worker disponivel
         for (int i = 0; i < c.n_workers; i++) {
             if (workers[i].fd == 0) {
@@ -147,7 +170,7 @@ void Dispatcher(){
                 // fecha o pipe de leitura
                 close(workers[i].fd[0]);
                 // envia a mensagem para o worker
-                write(workers[i].fd[1], msg, strlen(msg));
+                write(workers[i].fd[1], string, strlen(string));
                 // marca o worker como ocupado
                 workers[i].status = 1;
                 available_workers--;
@@ -161,19 +184,22 @@ void Dispatcher(){
     exit(0);
 }
 
-void enQueue(queue *queue, char *str){
-    if (queue->front == - 1){
-        queue->front = 0;
+void deQueue() {
+    // move todos os elementos para a esquerda
+    for (int i = 0; i < q->count - 1; i++) {
+        strcpy(q->array[i], q->array[i + 1]);
     }
-    queue->rear++;
-    queue->string[queue->rear] = str;
+    q->count--;
 }
 
-char *deQueue(queue *queue){
-    if (queue->front == - 1 || queue->front > queue->rear){
-        return NULL;
-    }
-    queue->front++;
-    //retorna a mensagem retirada da fila
-    return queue->string[queue->front - 1];
+void enQueue(char *string) {
+    strcpy(q->array[q->count], string);
+    q->count++;
 }
+
+
+
+
+
+
+
