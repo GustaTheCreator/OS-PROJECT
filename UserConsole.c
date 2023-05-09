@@ -1,6 +1,77 @@
 //OS project by Luís Henriques e Gustavo Alves
 //DEI/FCTUC 2022/2023
 
+// User Console 
+// Processo que disponibiliza um menu interativo ao utilizador e que permite enviar comandos de 
+// gestão  e  consulta  de  dados  para  o  sistema,  apresentando  o  resultado  dos  mesmos.  Para  além 
+// disso, é capaz de receber e apresentar no ecrã qualquer alerta que receba em tempo real. 
+ 
+// Sintaxe do comando a executar na linha de comando: 
+// $ user_console {identificador da consola} 
+ 
+// O parâmetro identificador da consola tem de ser um valor inteiro superior a 0. 
+ 
+// Este  processo  deve  disponibilizar  um  menu  onde  o  utilizador  pode  escrever  os  seguintes 
+// comandos: 
+// ● exit - Sai do User Console 
+// ● stats - Apresenta estatísticas referentes aos dados enviados pelos sensores, incluindo 
+// os valores máximo e mínimo obtidos até esse momento. 
+// ● reset - Limpa todas as estatísticas calculadas até ao momento pelo sistema (relativa a 
+// todos os sensores, criados por qualquer User Console) 
+// ● sensors - Lista todos os Sensors que enviaram dados ao sistema 
+// ● add_alert [id] [chave] [min] [max] - Adiciona uma nova regra de alerta ao 
+// sistema 
+// ● remove_alert [id] - Remove uma regra de alerta do sistema 
+// ● list_alerts - Lista todas as regras de alerta que existem no sistema 
+ 
+// O id de um alerta é um código alfanumérico com um tamanho mínimo de 3 caracteres e máximo 
+// de 32 caracteres. Os campos min e max são números inteiros e correspondem ao intervalo de 
+// valores aceitável para a chave. Todos os valores menores que o mínimo ou maiores que o máximo 
+// geram alertas. Existe um limite máximo do número de alertas que podem estar ativos no sistema 
+// (este  limite  é  definido  no  ficheiro  de  configuração).  Sempre  que  houver  uma  tentativa  de 
+// adicionar  um  novo  alerta  quando  o  limite  já  foi  atingido,  o  comando  deve  falhar  com  erro.  O 
+// comando de adicionar um alerta deve também falhar se o id do novo alerta for igual ao id de um 
+// alerta que já existe. 
+ 
+// Exemplo de uma sequência de uso dos comandos: 
+// > stats 
+// Key   Last   Min   Max   Avg   Count 
+// ROOM1_TEMP 15 10 30 14 123 
+// ROOM1_CO2 120 100 300 150 10 
+// > sensors 
+// ID  
+// ROOM1S1 
+// ROOM1S2 
+// > add_alert AL1 ROOM1_TEMP 10 25 
+// OK 
+// > reset 
+// OK 
+// > stats 
+// Key   Last   Min   Max   Avg   Count 
+// > sensors 
+// ID  
+// > list_alerts 
+// ID Key MIN MAX 
+// AL1 ROOM1_TEMP 10 25 
+// > remove_alert AL1 
+// OK 
+// > list_alerts 
+// ID Key MIN MAX
+//
+ 
+// Todos estes comandos (exceto o exit) devem ser enviados para o System Manager através do 
+// CONSOLE_PIPE. 
+ 
+// A resposta aos comandos (exceto o exit) devem ser devolvidos à respetiva User Console pelo 
+// Worker que processou o pedido e através da fila de mensagens. As notificações dos alertas que 
+// ocorreram também devem ser transmitidas pela fila de mensagens, para todos os processos User 
+// Console  ativos,  e  a  mensagem  que  dá  conta  do  alerta  deve  ser  impressa  no  terminal 
+// imediatamente após ser recebida (mesmo que o utilizador esteja a executar um comando). 
+ 
+// Ao  receber  o  sinal  SIGINT  ou  o  comando  exit,  o  processo  deve  limpar  todos  os  recursos  e 
+// terminar. O processo deve terminar (limpando os recursos) se ao tentar escrever para o named 
+// pipe a escrita falhar porque este já não existe.
+
 #include "includes.h"
 int valido = 0;
 
@@ -38,11 +109,26 @@ int main(int argc, char *argv[]){
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
-    sensor_list stats;
+    alert_list stats;
+    sensor_list sensors;
+    char *info = malloc(sizeof(char) * 50);
 
+    //verifica se o pipe existe
+    if (access("CONSOLE_PIPE", F_OK) == -1){
+        printf("CONSOLE_PIPE DOES NOT EXIST\n");
+        exit(1);
+    }
+    
+    //abre o pipe para escrita
     int fd = open("CONSOLE_PIPE", O_WRONLY);
     if((fd == -1)){
         printf("ERROR OPENING CONSOLE_PIPE\n");
+        exit(1);
+    }
+
+    //verifica se a message queue existe
+    if (msgid == -1){
+        printf("MESSAGE QUEUE DOES NOT EXIST\n");
         exit(1);
     }
 
@@ -51,31 +137,25 @@ int main(int argc, char *argv[]){
 
         printf("> ");
         scanf("%s", option);
-        char *info = malloc(sizeof(char) * 30);
 
         if (strcmp(option, "stats") == 0){
             printf("USER CONSOLE STATS REQUEST\n");
             
             //formata a mensagem
-            sprintf(info, "USER CONSOLE %d STATS REQUEST", id_console);
+            sprintf(info, "USER_CONSOLE#%d#STATS", id_console);
             write(fd, info, sizeof(info));
-            close(fd);
 
             //recebe a mensagem da message queue referente à user console
             stats.count = 0;
-            stats.sensors= malloc(sizeof(sensor_struct) * c.max_sensors);
+            stats.alerts = malloc(sizeof(sensor_struct) * c.max_alerts);
             //espera enquanto nao recebe a mensagem
             while (msgrcv(msgid, &stats, sizeof(sensor_list), id_console, 0) == -1);
 
-            //atribui o numero de sensores
-            int n_sensors = stats.count;
-            //atribui o array de sensores
-            sensor_struct *sensors = stats.sensors;
             //apresenta as estatisticas
             printf("USER CONSOLE STATS RESPONSE\n");
             printf("KEY        LAST   MIN   MAX   AVG   COUNT\n");
             for(int i = 0; i < stats.count; i++){
-                printf("%s   %d   %d   %d   %d   %d\n", sensors[i].key, sensors[i].last, sensors[i].val_max_reg, sensors[i].val_min_reg, sensors[i].val_avg_reg, sensors[i].count);
+                printf("%s   %d   %d   %d   %d   %d\n", stats.alerts[i].chave, stats.alerts[i].last_value, stats.alerts[i].val_min_reg, stats.alerts[i].val_max_reg, stats.alerts[i].val_avg_reg, stats.alerts[i].count);
             }
         }
 
@@ -87,25 +167,36 @@ int main(int argc, char *argv[]){
 
         else if (strcmp(option, "reset") == 0){
             printf("OK\n");
-            sprintf(info, "USER CONSOLE %d RESET REQUEST", id_console);
+            sprintf(info, "USER_CONSOLE#%d#RESET", id_console);
             write(fd, info, sizeof(info));
             close(fd);
         }
 
         else if (strcmp(option, "sensors") == 0){
             printf("USER CONSOLE SENSORS REQUEST\n");
-            
-            write(fd, option, sizeof(option));
+            sprintf(info, "USER_CONSOLE#%d#SENSORS", id_console);
+            write(fd, info, sizeof(info));
             close(fd);
+            //recebe a mensagem da message queue referente à user console
+            sensors.count = 0;
+            sensors.sensors = malloc(sizeof(sensor_struct) * c.max_sensors);
+            //espera enquanto nao recebe a mensagem
+            while (msgrcv(msgid, &sensors, sizeof(sensor_list), id_console, 0) == -1);
             printf("USER CONSOLE SENSORS RESPONSE\n");
+            printf("List of sensors:\n");
+            for(int i = 0; i < sensors.count; i++){
+                printf("%s\n", sensors.sensors[i].sensor_id);
+            }
+
         }
 
         else if (strcmp(option, "add_alert") == 0){
-            writelog("USER CONSOLE ADD ALERT REQUEST\n");
+            printf("USER CONSOLE ADD ALERT REQUEST\n");
             // adiciona uma nova regra de alerta ao sistema
             // verifica o número de argumentos
             if (argc != 6) {
-                errorlog("INVALID NUMBER OF ARGUMENTS\n");
+                printf("INVALID NUMBER OF ARGUMENTS\n");
+                printf("USAGE: add_alert [id] [chave] [minimo] [maximo]\n");
                 //limpa o buffer
                 while ((getchar()) != '\n');
                 continue;
@@ -118,7 +209,7 @@ int main(int argc, char *argv[]){
                 // o user console adiciona a regra de alerta
                 scanf("%s",id);
                 if (strlen(id) < 3 || strlen(id) > 32){
-                    errorlog("INVALID ID\n");
+                    printf("INVALID ID\n");
                     //limpa o buffer
                     while ((getchar()) != '\n');
                     continue;
@@ -127,25 +218,25 @@ int main(int argc, char *argv[]){
                 scanf("%d",&min);
                 scanf("%d",&max);
                 if(min > max){
-                    errorlog("INVALID MIN AND MAX\n");
+                    printf("INVALID MIN AND MAX\n");
                     //limpa o buffer
                     while ((getchar()) != '\n');
                     continue;
                 }
-                strpipe = malloc(sizeof(char) * 200);
+                char *strpipe = malloc(sizeof(char) * 200);
                 sprintf(strpipe, "%s %s %s %d %d",option, id, key, min, max);
                 write(fd, strpipe, sizeof(strpipe));
                 close(fd);
-                writelog("USER CONSOLE ADD ALERT RESPONSE SUCCESSFULLY\n");
+                printf("USER CONSOLE ADD ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
 
         else if (strcmp(option, "remove_alert") == 0){
-            writelog("USER CONSOLE REMOVE ALERT REQUEST\n");
+            printf("USER CONSOLE REMOVE ALERT REQUEST\n");
             //remove uma regra de alerta do sistema
             //verifica o número de argumentos
             if (argc != 3) {
-                errorlog("INVALID NUMBER OF ARGUMENTS\n");
+                printf("INVALID NUMBER OF ARGUMENTS\n");
                 //limpa o buffer
                 while ((getchar()) != '\n');
                 continue;
@@ -160,13 +251,12 @@ int main(int argc, char *argv[]){
                 strpipe = malloc(sizeof(char) * 200);
                 sprintf(strpipe, "%s %s",option, id);
                 write(fd, strpipe, sizeof(strpipe));
-                close(fd);
-                writelog("USER CONSOLE REMOVE ALERT RESPONSE SUCCESSFULLY\n");
+                printf("USER CONSOLE REMOVE ALERT RESPONSE SUCCESSFULLY\n");
             }
         }
 
         else if (strcmp(option, "list_alerts") == 0){
-            writelog("USER CONSOLE LIST ALERTS REQUEST\n");
+            printf("USER CONSOLE LIST ALERTS REQUEST\n");
             //lista todas as regras que existem no sistema
             //envia a mensagem para o dispatcher
             //o dispatcher envia a mensagem para o sensor reader
@@ -174,13 +264,15 @@ int main(int argc, char *argv[]){
             //o console reader envia a mensagem para o user console
             //o user console apresenta a lista de regras de alerta
             write(fd, option, sizeof(option));
-            close(fd);
-            writelog("USER CONSOLE LIST ALERTS RESPONSE\n");
+            printf("USER CONSOLE LIST ALERTS RESPONSE\n");
             }
         
         else{
-            errorlog("INVALID OPTION\n");
+            printf("INVALID OPTION\n");
         }
+    }
+    if(fd != -1){
+        close(fd);
     }
     free(option);
     free(id);

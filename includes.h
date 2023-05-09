@@ -81,7 +81,6 @@ typedef struct shared_memory {
     sensor_list sensors;
 } shared_memory;
 
-
 typedef struct worker_struct {
     //pid, disponibilidade
     int id;
