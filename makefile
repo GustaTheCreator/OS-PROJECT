@@ -37,4 +37,4 @@ UserConsole.o: UserConsole.c
 	$(CC) $(FLAGS) UserConsole.c
 
 Sensor.o: Sensor.c
-	$(CC) $(FLAGS) Sensor.c 
+	$(CC) $(FLAGS) Sensor.c

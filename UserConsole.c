@@ -76,21 +76,16 @@
 int valido = 0;
 
 int main(int argc, char *argv[]){
-    while(valido == 0){
-        //verifica o número de argumentos
-        if (argc != 2) {
-            printf("INVALID NUMBER OF ARGUMENTS\n");
-            printf("USAGE: ./UserConsole [id]\n");
-            //limpa o buffer
-            while ((getchar()) != '\n');
-            continue;
-        }
-        //verifica se o id e um valor inteiro superior a 0
-        if (atoi(argv[1]) <= 0){
-            printf("INVALID ID\n");
-            continue;
-        }
-        valido = 1;
+    //verifica o número de argumentos
+    if (argc != 2) {
+        printf("INVALID NUMBER OF ARGUMENTS\n");
+        printf("USAGE: ./UserConsole [id]\n");
+        exit(1);
+    }
+    //verifica se o id e um valor inteiro superior a 0
+    if (atoi(argv[1]) <= 0){
+        printf("INVALID ID\n");
+        exit(1);
     }
     int id_console = atoi(argv[1]);
 
@@ -147,13 +142,11 @@ int main(int argc, char *argv[]){
             write(fd, info, sizeof(info));
 
             //recebe a mensagem da message queue referente à user console
-            msgrcv(msgid, &stats, sizeof(stats), id_console, 0);
-
+            msgrcv(msgid, &stats, sizeof(sensor_value), id_console, 0);
+            int count = 0;
             //conta o número de keys
-            for (int i = 0; i < c.max_keys; i++){
-                if (strcmp(stats[i].chave, "") != 0){
-                    count++;
-                }
+            while (stats[count].chave!= NULL){
+                count++;
             }
 
             //apresenta as estatisticas
@@ -171,7 +164,21 @@ int main(int argc, char *argv[]){
                 //count é o número de valores recebidos
 
                 for (int i = 0; i < count; i++){
-                    printf("%s      %d   %d   %d   %d   %d\n", 
+                    int last = stats[i].values[stats[i].n_values - 1];
+                    int minimo = stats[i].values[0];
+                    int maximo = stats[i].values[0];
+                    int soma = 0;
+                    for (int j = 0; j < stats[i].n_values; j++){
+                        if (stats[i].values[j] < minimo){
+                            minimo = stats[i].values[j];
+                        }
+                        if (stats[i].values[j] > maximo){
+                            maximo = stats[i].values[j];
+                        }
+                        soma += stats[i].values[j];
+                    }
+                    int avg = soma / stats[i].n_values;
+                    printf("%s      %d   %d   %d   %d   %d\n", stats[i].chave, last, minimo, maximo, avg, stats[i].n_values); 
                 }
             }
             
@@ -245,7 +252,7 @@ int main(int argc, char *argv[]){
                 sprintf(info, "USER_CONSOLE#%d#ADD_ALERT#%s#%s#%d#%d", id_console, id, key, min, max);
                 write(fd, info, sizeof(info));
                 char *resposta = malloc(sizeof(char) * 50);
-                while (msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0) == -1);
+                msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0);
                 printf("USER CONSOLE ADD ALERT RESPONSE\n");
                 if (strcmp(resposta, "OK") == 0){
                     printf("OK\n");
@@ -275,7 +282,7 @@ int main(int argc, char *argv[]){
                 write(fd, info, sizeof(info));
                 //recebe a mensagem da message queue referente à user console
                 char *resposta = malloc(sizeof(char) * 50);
-                while (msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0) == -1);
+                msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0);
                 printf("USER CONSOLE REMOVE ALERT RESPONSE\n");
                 if (strcmp(resposta, "ERROR_NOT_EXISTS") == 0){
                     printf("ERROR: ALERT DOES NOT EXIST\n");
@@ -294,12 +301,12 @@ int main(int argc, char *argv[]){
             alerts_print.count = 0;
             alerts_print.alerts = malloc(sizeof(alert_struct) * c.max_alerts);
             //espera enquanto nao recebe a mensagem
-            while (msgrcv(msgid, &alerts_print, sizeof(alert_list)+c.max_alerts*sizeof(alert_struct), id_console, 0) == -1);
+            msgrcv(msgid, &alerts_print, sizeof(alert_list)+c.max_alerts*sizeof(alert_struct), id_console, 0);
             printf("USER CONSOLE LIST ALERTS RESPONSE\n");
             printf("ID       KEY        MIN   MAX\n");
             if (alerts_print.count > 0){
                 for(int i = 0; i < alerts_print.count; i++){
-                    printf("%s   %s   %d   %d\n", alerts_print.alerts[i].id, alerts_print.alerts[i].key, alerts_print.alerts[i].min, alerts_print.alerts[i].max);
+                    printf("%s   %s   %d   %d\n", alerts_print.alerts[i].id, alerts_print.alerts[i].chave, alerts_print.alerts[i].min, alerts_print.alerts[i].max);
                 }
             }
             else{

@@ -30,26 +30,77 @@ void errorlog(char *msg){
     writelog(error);
 }
 
-void handle_sigint_homeiot(int signum) { //TODO: terminar o programa
-    //se receber um sinal SIGINT, termina o processo
+void clean(){
+    
+    //wait for threads
+    for (int i = 0; i < 3; i++){
+        pthread_join(threads[i], NULL);
+    }
+    for (int i = 0; i < c.n_workers; i++){
+        close(workers[i].writefd);
+        close(workers[i].readfd);
+    }
+    //wait for workers, if worker is not available, wait for it to be available
+    //if worker process status 1, he is busy, wait for him to finish and kill him
+    //if worker status 0, he is available, kill him
+    if (workers != NULL){
+        for (int i = 0; i < c.n_workers; i++){
+            if (workers[i].status == 1){
+                pthread_cond_wait(&workeravailable, &queueMutex);
+                kill(workers[i].pid, SIGKILL);
+            }
+            else{
+                kill(workers[i].pid, SIGKILL);
+            }
+        }
+    }
+    //wait for alerts watcher
+    waitpid(pid, NULL, 0);
+
+    //exit system
+    pthread_cancel(threads[0]);
+    pthread_cancel(threads[1]);
+    pthread_cancel(threads[2]);
+    sem_close(&semaphore);
+    pthread_mutex_destroy(&queueMutex);
+    pthread_cond_destroy(&alertNotZero);
+    pthread_cond_destroy(&queueNotEmpty);
+    pthread_cond_destroy(&workeravailable);
+    pthread_cond_destroy(&queueNotFull);
+    shmdt(shm);
+    shmctl(shmid, IPC_RMID, NULL);
+    unlink("SENSOR_PIPE");
+    unlink("CONSOLE_PIPE");
+    msgctl(msgid, IPC_RMID, NULL);
+    sem_unlink("SEM");
+    fclose(log_file);
+    free(q);
+    free(shm);
     exit(0);
 }
 
-void worker(worker_struct *worker) { //TODO
+void handle_sigint_homeiot(int signum) { //TODO: terminar o programa
+    writelog("SIGNAL SIGINT RECEIVED\n");
+    writelog("HOME_IOT SIMULATOR CLOSING\n");
+    clean();
+    exit(0);
+}
+
+void worker(worker_struct *worker) { ¡
     while(1){
+        char info[200];
         //fecha o descritor de escrita do pipe
+        sprintf(info, "WORKER %d: WAITING FOR MESSAGE\n", worker->id);
+        writelog(info);
         close(worker->writefd);
         //altera o status do worker para 1
         worker->status = 1;
         //lê a mensagem do pipe
         char msg[200];
-        char info[200];
-        sprintf(info, "WORKER %d: WAITING FOR MESSAGE\n", worker.id);
-        writelog(info);
         ssize_t bytesRead = read(worker->readfd, msg, sizeof(msg));
         if (bytesRead <= 0) {
             char error[200];
-            sprintf(error, "WORKER %d: ERROR READING FROM PIPE\n", worker.id);
+            sprintf(error, "WORKER %d: ERROR READING FROM PIPE\n", worker->id);
             errorlog(error);
             break;
         }
@@ -66,7 +117,7 @@ void worker(worker_struct *worker) { //TODO
             //se o comando for "STATS"
             if(strcmp(command, "STATS") == 0){//TODO
                 //key, array of values, n_values
-                sensor_value *values = (sensor_value *) malloc(sizeof(sensor_value) * config.max_keys);
+                sensor_value *values = (sensor_value *) malloc(sizeof(sensor_value) * c.max_keys);
                 for (int i=0; i < c.max_keys; i++){
                     strcpy(values[i].chave, shm->sensors[i].chave);
                     values[i].values = shm->sensors[i].values;
@@ -77,7 +128,7 @@ void worker(worker_struct *worker) { //TODO
                 msgsnd(msgid, &values, sizeof(values) - sizeof(long), console_id);
             }
             //se o comando for "RESET"
-            else if(strcmp(command, "RESET") == 0){//TODO
+            else if(strcmp(command, "RESET") == 0){
                 //limpa todos os valores
                 for(int i=0; i < c.max_keys; i++){
                     shm->sensors[i].n_values = 0;
@@ -91,20 +142,49 @@ void worker(worker_struct *worker) { //TODO
                 }
             }
             //se o comando for "SENSORS"
-            else if(strcmp(command, "SENSORS") == 0){//TODO
+            else if(strcmp(command, "SENSORS") == 0){
                 //envia a mensagem para o user console
                 //pela message queue
                 msgsnd(msgid, &shm->sensor_ids, sizeof(shm->sensor_ids) - sizeof(long), console_id);
             }
             //se o comando for "ADD_ALERT"
-            else if(strcmp(command, "ADD_ALERT") == 0){//TODO
-                
+            else if(strcmp(command, "ADD_ALERT") == 0){
+                //adiciona o alerta à memória partilhada
+                //formato da mensagem recebida "USER_CONSOLE#ID#COMMAND#ALERT_ID#CHAVE#MIN#MAX"
+                alert_struct alert;
+                token = strtok(NULL, "#");
+                strcpy(alert.alert_id, token);
+                token = strtok(NULL, "#");
+                strcpy(alert.chave, token);
+                token = strtok(NULL, "#");
+                alert.min = atoi(token);
+                token = strtok(NULL, "#");
+                alert.max = atoi(token);
+                alert.console_id = console_id;
+                //adiciona o alerta à memória partilhada
+                shm->alerts[shm->n_alerts] = alert;
+                shm->n_alerts++;
             }
             //se o comando for "REMOVE_ALERT"
-            else if(strcmp(command, "REMOVE_ALERT") == 0){//TODO
+            else if(strcmp(command, "REMOVE_ALERT") == 0){
+                //remove o alerta da memória partilhada
+                //formato da mensagem recebida "USER_CONSOLE#ID#COMMAND#ALERT_ID"
+                token = strtok(NULL, "#");
+                for (int i=0; i < shm->n_alerts; i++){
+                    if(strcmp(shm->alerts[i].alert_id, token) == 0){
+                        //remove o alerta da memória partilhada
+                        for (int j=i; j < shm->n_alerts; j++){
+                            shm->alerts[j] = shm->alerts[j+1];
+                        }
+                        shm->n_alerts--;
+                    }
+                }
             }
             //se o comando for "LIST_ALERTS"
-            else if(strcmp(command, "LIST_ALERTS") == 0){//TODO
+            else if(strcmp(command, "LIST_ALERTS") == 0){
+                //envia a mensagem para o user console
+                //pela message queue
+                msgsnd(msgid, &shm->alerts, sizeof(shm->alerts) - sizeof(long), console_id);
             }
         }
         //se a mensagem for de um sensor
@@ -152,22 +232,48 @@ void worker(worker_struct *worker) { //TODO
             }
             else{
                 char error[200];
-                sprintf(error, "WORKER %d: MAX NUMBER OF KEYS REACHED\n", worker.id);
+                sprintf(error, "WORKER %d: MAX NUMBER OF KEYS REACHED\n", worker->id);
                 errorlog(error);
                 break;
             }   
         }
         //worker fica livre
-        worker->status = 0;  
+        worker->status = 0;
+        shm->n_workers++;
+        //envia o signal que há um worker livre
+        pthread_cond_signal(&workeravailable);
     }
     exit(0);
 }
 
-int alertswatcher(){ //TODO
-    while(1){
-        //acede à memória partilhada
-        //verifica se existem alertas
-        
+void alertswatcher(){ //
+    // Deve ser possível enviar notificações de alertas para os processos User Console em tempo real. 
+    // Para isso é necessário que na memória partilhada estejam os valores a serem verificados. Quando 
+    // os valores saírem do intervalo especificado, então o Alerts Watcher deve enviar um alerta para 
+    // os processos User Console através da fila de mensagem. Apenas os processos User Console que 
+    // tiverem  colocado  o  alerta,  o  devem  receber.  Sempre  que  isto  ocorra  durante  a  execução  da 
+    // simulação, deve ser gerada uma mensagem indicando que determinado alerta foi despoletado. 
+    // Esta notificação também deve ser escrita no log.
+
+    //verifica se a shared memory tem valores
+    while (1){
+        //espera pelo semaforo que indica que há valores na shared memory
+        sem_wait(&alertMutex);
+        for(int j = 0; j < shm->n_sensors; j++){
+            if(strcmp(shm->alerts[i].chave, shm->sensors[j].chave) == 0){
+                for(int k = 0; k < shm->sensors[j].n_values; k++){
+                    if(shm->sensors[j].values[k] < shm->alerts[i].min || shm->sensors[j].values[k] > shm->alerts[i].max){
+                        //envia a mensagem para o user console
+                        //pela message queue
+                        // formato da mensagem: ALERT "ID" ("CHAVE" "MIN" TO "MAX") TRIGGERED
+                        char message[200];
+                        sprintf(message, "ALERT %s (%s %d TO %d) TRIGGERED\n", shm->alerts[i].id, shm->alerts[i].chave, shm->alerts[i].min, shm->alerts[i].max);
+                        msgsnd(msgid, &message, sizeof(message) - sizeof(long), shm->alerts[i].console_id);
+                        
+                    }
+                }
+            }
+        }
     }
     exit(0);
 }
@@ -200,11 +306,10 @@ void ConsoleReader(){
         //se a fila não estiver vazia, envia um sinal
         pthread_cond_signal(&queueNotEmpty);
     }
-    exit(0);
+    pthread_exit(NULL);
 }
 
 void SensorReader(){
-    //OPEN SENSOR_PIPE FOR READING
     char string[200];
     // recebe a mensagem do named pipe
     int fd = open("SENSOR_PIPE", O_RDONLY);
@@ -235,7 +340,7 @@ void SensorReader(){
         //envia um sinal que a fila não está vazia
         pthread_cond_signal(&queueNotEmpty);
     }
-    exit(0);
+    pthread_exit(NULL);
 }
 
 void Dispatcher(){
@@ -276,12 +381,12 @@ void Dispatcher(){
 
         // envia a mensagem para um worker disponivel
         for (int i = 0; i < c.n_workers; i++) {
-            if (workers[i].fd == 0) {
+            if (workers[i].status == 0) {
                 // worker disponivel
                 // fecha o pipe de leitura
-                close(workers[i].fd[0]);
+                close(workers[i].readfd);
                 // envia a mensagem para o worker
-                write(workers[i].fd[1], string, strlen(string));
+                write(workers[i].writefd, string, strlen(string));
                 // marca o worker como ocupado
                 workers[i].status = 1;
                 available_workers--;
@@ -292,7 +397,7 @@ void Dispatcher(){
         //envia um sinal que a fila não está cheia
         pthread_cond_signal(&queueNotFull);
     }
-    exit(0);
+    pthreead_exit(NULL);
 }
 
 void deQueue() {
@@ -308,95 +413,6 @@ void enQueue(char *string) {
     q->count++;
 }
 
-void CleanUp(){ //TODO
-    //close files
-    //close pipes
-    //close semaphores
-    //close shared memory
-    //cancel threads
-    //kill processes
-    //unlink pipes
-    //destroy semaphores
-    //destroy shared memory
-    //destroy mutexes
-    //destroy conditions
-    //close log file
-    //unlink pipes
-    //free memory
-
-    if (config_file != NULL){
-        fclose(config_file);
-    }
-    if (log_file != NULL){
-        fclose(log_file);
-    }
-    if (shm != NULL){
-        shmdt(shm);
-    }
-    if (shm != NULL){
-        shmctl(shmid, IPC_RMID, NULL);
-    }
-    if (semaphore != NULL){
-        sem_close(&semaphore);
-    }
-    if (queueMutex != NULL){
-        pthread_mutex_destroy(&queueMutex);
-    }
-    if (cond != NULL){
-        pthread_cond_destroy(&cond);
-    }
-    if (queueNotEmpty != NULL){
-        pthread_cond_destroy(&queueNotEmpty);
-    }
-    if (workeravailable != NULL){
-        pthread_cond_destroy(&workeravailable);
-    }
-    if (queueNotFull != NULL){
-        pthread_cond_destroy(&queueNotFull);
-    }
-    //verificar se o pipe está aberto
-    if (sensorPipe != NULL){
-        close(sensorPipe);
-        unlink("SENSOR_PIPE");
-    }
-    if (consolePipe != NULL){
-        close(consolePipe);
-        unlink("CONSOLE_PIPE");
-    }
-    //verificar se os pipes dos workers estão abertos
-    for (int i = 0; i < c.n_workers; i++){
-        if (workers[i].readfd != NULL){
-            close(workers[i].readfd);
-        }
-        if (workers[i].writefd != NULL){
-            close(workers[i].writefd);
-        }
-    }
-    //verificar se a message queue está aberta
-    if (messageQueue != NULL){
-        msgctl(messageQueue, IPC_RMID, NULL);
-    }
-    //verificar se as threads estão abertas
-    for (int i = 0; i < 3; i++){
-        if (threads[i] != NULL){
-            pthread_cancel(threads[i]);
-        }
-    }
-    //verificar se os workers estão abertos
-    for (int i = 0; i < c.n_workers; i++){
-        if (workers[i].id != NULL){
-            wait(NULL);
-        }
-    }
-    //verificar se o alerts watcher está aberto
-    if (pid != NULL){
-        waitpid(pid, NULL, 0);
-    }
-    //verificar se a queue está aberta
-    if (q != NULL){
-        free(q);
-    }
-}
 
 
 
