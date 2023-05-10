@@ -60,6 +60,7 @@ typedef struct Sensor_List {
 typedef struct Sensor_Value {
     char *chave;
     int *values;
+    int n_values;
 } sensor_value;
 
 typedef struct Alert {
@@ -120,3 +121,5 @@ void ConsoleReader();
 void Dispatcher();
 void SensorReader();
 void deQueue();
+void enQueue(char *string);
+void CleanUp();

@@ -292,27 +292,29 @@ int main(int argc, char *a  rgv[]){
 
     // Inicializa pipes para workers
     int workerPipes[c.n_workers][2];
+    for (int i = 0; i < c.n_workers; i++){
+        if (pipe(workerPipes[i]) == -1) {
+            errorlog("ERROR CREATING WORKER PIPE\n");
+            exit(1);
+        }
+        workers[i].id = i+1;
+        workers[i].writefd = workerPipes[i][1]; //write end of pipe
+        workers[i].readfd = workerPipes[i][0]; //read end of pipe
+        workers[i].status = 0; //0 = not working, 1 = working
+    }
     
     //initialize workers
     char str[100];
     for (int i = 0; i < c.n_workers; i++){
         pid_t pid_worker = fork();
-        if(pid == 0){
+        if(pid_worker == 0){
             worker(workers[i]);
         }
-        else if(pid > 0){
-            if (pipe(workerPipes[i]) == -1) {
-            perror("Error creating worker pipe");
-            exit(1);
-            }
-            workers[i].id = i+1;
-            workers[i].writefd = workerPipes[i][1]; //write end of pipe
-            workers[i].readfd = workerPipes[i][0]; //read end of pipe
-            workers[i].status = 0;
+        else if(pid_worker > 0){
             sprintf(str, "WORKER %d READY\n", i+1);
             writelog(str);
         }
-        else if (pid < 0) {
+        else if (pid_worker < 0) {
             errorlog("ERROR CREATING WORKER PROCESS(ES)\n");
             pthread_cancel(threads[0]);
             pthread_cancel(threads[1]);
@@ -339,25 +341,17 @@ int main(int argc, char *a  rgv[]){
         pthread_join(threads[i], NULL);
     }
 
-    //wait for workers
+    //wait for busy workers to finish
     for (int i = 0; i < c.n_workers; i++){
-        wait(NULL);
+        if (workers[i].status == 1){ //
+            waitpid(workers[i].pid, workers[i].status, 0);
+        }
     }
     //wait for alerts watcher
     waitpid(pid, NULL, 0);
 
     //exit system
-    sem_close(&semaphore);
-    pthread_mutex_destroy(&queueMutex);
-    pthread_cond_destroy(&cond);
-    pthread_cond_destroy(&queueNotEmpty);
-    pthread_cond_destroy(&workeravailable);
-    pthread_cond_destroy(&queueNotFull);
-    shmdt(shm);
-    shmctl(shmid, IPC_RMID, NULL);
-    unlink("SENSOR_PIPE");
-    unlink("CONSOLE_PIPE");
     writelog("HOME_IOT SIMULATOR CLOSING\n");
-    fclose(log_file);
+    CleanUp();
     return 0;
 }

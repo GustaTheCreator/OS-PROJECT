@@ -59,6 +59,12 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
 
+    //compara o id a "USER_CONSOLE"
+    if (strcmp(s.sensor_id, "USER_CONSOLE") == 0){
+        printf("INVALID SENSOR - pensavas que me enganavas ehehe\n");
+        exit(1);
+    }
+
     //verfifica se a chave tem um tamanho entre 3 e 32 caracteres
     if (strlen(s.chave) < MIN || strlen(s.chave) > MAX){
         printf("INVALID KEY\n");

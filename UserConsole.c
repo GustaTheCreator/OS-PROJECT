@@ -109,8 +109,8 @@ int main(int argc, char *argv[]){
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
-    sensor_list stats;
-    sensor_list sensors;
+    sensor_value *stats;
+    char **sensors;
     alert_list alerts_print;
     char *info = malloc(sizeof(char) * 50);
 
@@ -147,20 +147,31 @@ int main(int argc, char *argv[]){
             write(fd, info, sizeof(info));
 
             //recebe a mensagem da message queue referente à user console
-            stats.count = 0;
-            stats.sensors = malloc(sizeof(sensor_list)+c.max_sensors*sizeof(sensor_struct));
-            //espera enquanto nao recebe a mensagem
-            while (msgrcv(msgid, &stats, sizeof(sensor_list), id_console, 0) == -1);
+            msgrcv(msgid, &stats, sizeof(stats), id_console, 0);
+
+            //conta o número de keys
+            for (int i = 0; i < c.max_keys; i++){
+                if (strcmp(stats[i].chave, "") != 0){
+                    count++;
+                }
+            }
 
             //apresenta as estatisticas
             printf("USER CONSOLE STATS RESPONSE\n");
             printf("KEY        LAST   MIN   MAX   AVG   COUNT\n");
-            if (stats.count == 0){
+            if (count == 0){
                 printf("NO DATA\n");
             }
-            else{
-                for (int i = 0; i < stats.count; i++){
-                    printf("%s      %d   %d   %d   %d   %d\n", stats.sensors[i].chave, stats.sensors[i].last_reg, stats.sensors[i].min_reg, stats.sensors[i].max_reg, stats.sensors[i].avg_reg, stats.sensors[i].count);
+            else{ //       TODO
+                //last é o último valor recebido
+                //min é o valor mínimo recebido
+                
+                //max é o valor máximo recebido
+                //avg é a média dos valores recebidos
+                //count é o número de valores recebidos
+
+                for (int i = 0; i < count; i++){
+                    printf("%s      %d   %d   %d   %d   %d\n", 
                 }
             }
             
@@ -182,16 +193,18 @@ int main(int argc, char *argv[]){
             printf("USER CONSOLE SENSORS REQUEST\n");
             sprintf(info, "USER_CONSOLE#%d#SENSORS", id_console);
             write(fd, info, sizeof(info));
-            close(fd);
             //recebe a mensagem da message queue referente à user console
-            sensors.count = 0;
-            sensors.sensors = malloc(sizeof(sensor_struct) * c.max_sensors);
             //espera enquanto nao recebe a mensagem
-            while (msgrcv(msgid, &sensors, sizeof(sensor_list), id_console, 0) == -1);
+            sensors = malloc(sizeof(char*)*c.max_sensors);
+            for (int i = 0; i < c.max_sensors; i++){
+                sensors[i] = malloc(sizeof(char)*33);
+            }
+            msgrcv(msgid, &sensors, sizeof(char*)*c.max_sensors, id_console, 0);
             printf("USER CONSOLE SENSORS RESPONSE\n");
-            printf("List of sensors:\n");
-            for(int i = 0; i < sensors.count; i++){
-                printf("%s\n", sensors.sensors[i].sensor_id);
+            for (int i = 0; i < c.max_sensors; i++){
+                if (sensors[i] != NULL){
+                    printf("%s\n", sensors[i]);
+                }
             }
 
         }

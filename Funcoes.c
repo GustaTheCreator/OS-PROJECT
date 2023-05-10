@@ -60,23 +60,45 @@ void worker(worker_struct *worker) { //TODO
         //formato da mensagem: "USER_CONSOLE#ID#COMMANDO"
         if (strcmp(token, "USER_CONSOLE") == 0){
             token = strtok(NULL, "#");
-            int id = atoi(token);
+            int console_id = atoi(token);
             token = strtok(NULL, "#");
             char *command = token;
             //se o comando for "STATS"
             if(strcmp(command, "STATS") == 0){//TODO
+                //key, array of values, n_values
+                sensor_value *values = (sensor_value *) malloc(sizeof(sensor_value) * config.max_keys);
+                for (int i=0; i < c.max_keys; i++){
+                    strcpy(values[i].chave, shm->sensors[i].chave);
+                    values[i].values = shm->sensors[i].values;
+                    values[i].n_values = shm->sensors[i].n_values;
+                }
                 //envia a mensagem para o user console
-                //atraves da message queue
-                //com a lista de sensores da shared memory
+                //pela message queue
+                msgsnd(msgid, &values, sizeof(values) - sizeof(long), console_id);
             }
             //se o comando for "RESET"
             else if(strcmp(command, "RESET") == 0){//TODO
+                //limpa todos os valores
+                for(int i=0; i < c.max_keys; i++){
+                    shm->sensors[i].n_values = 0;
+                    free(shm->sensors[i].values);
+                    shm->sensors[i].values = NULL;
+                }
+                //limpa todos os sensores
+                shm->n_sensors = 0;
+                for(int i=0; i < c.max_sensors; i++){
+                    shm->sensor_ids[i] = NULL;
+                }
             }
             //se o comando for "SENSORS"
             else if(strcmp(command, "SENSORS") == 0){//TODO
+                //envia a mensagem para o user console
+                //pela message queue
+                msgsnd(msgid, &shm->sensor_ids, sizeof(shm->sensor_ids) - sizeof(long), console_id);
             }
             //se o comando for "ADD_ALERT"
             else if(strcmp(command, "ADD_ALERT") == 0){//TODO
+                
             }
             //se o comando for "REMOVE_ALERT"
             else if(strcmp(command, "REMOVE_ALERT") == 0){//TODO
@@ -96,35 +118,44 @@ void worker(worker_struct *worker) { //TODO
             char *value = token;
             //adiciona o valor à memória partilhada, agrupa os valores por chave
             //se a chave existir, adiciona o valor a um array
-            while(1){
-                //procura a chave na memória partilhada
-                //se a chave não existir, cria uma nova chave
-                //se a chave existir, adiciona o valor a um array
-                //se o numero maximo de sensores for atingido, nao cria o sensor
-                if(shm->n_sensors < c.max_sensors){
-                    for(int i = 0; i < shm->n_sensors; i++){
-                        if(strcmp(chave, shm->sensors[i].chave) == 0){
-                            //adiciona o valor a um array
-                            shm->sensors[i].values[shm->sensors[i].n_values] = value;
-                            shm->n_sensors++;
-                            break;
+            if(shm->n_keys < c.max_keys){
+                for(int i = 0; i < shm->n_sensors; i++){
+                    if(strcmp(chave, shm->sensors[i].chave) == 0){
+
+                        // realoca o array de valores
+                        shm->sensors[i].n_values++;
+                        shm->sensors[i].values = (int *) realloc(shm->sensors[i].values, sizeof(int) * (shm->sensors[i].n_values));
+                        shm->sensors[i].values[shm->sensors[i].n_values] = atoi(value);
+                        
+                        for (int j = 0; j < shm->n_sensors; j++){
+                            if(strcmp(id, shm->sensor_ids[j]) == 0){
+                                break; //se o id do sensor existir, sai do ciclo
+                            }
+                            //se o id do sensor não existir, cria um novo sensor
+                            else if(j == shm->n_sensors - 1){
+                                strcpy(shm->sensor_ids[shm->n_sensors], id);
+                                shm->n_sensors++;
+                            }
                         }
-                        //se a chave não existir, cria uma nova chave
-                        else if(i == shm->n_sensors - 1){
-                            strcpy(shm->sensors[shm->n_sensors].chave, chave);
-                            shm->sensors[shm->n_sensors].values[0] = value;
-                            shm->n_sensors++;
-                            break;
-                        }
+                        break;
+                    }
+                    else if(i == shm->n_sensors - 1){
+                        strcpy(shm->sensor_ids[shm->n_sensors], id);
+                        strcpy(shm->sensors[shm->n_sensors].chave, chave);
+                        shm->sensors[i].n_values = 1;
+                        shm->sensors[i].values = (int *) realloc(shm->sensors[i].values, sizeof(int) * (shm->sensors[i].n_values));
+                        shm->sensors[shm->n_sensors].values[0] = atoi(value);
+                        shm->n_sensors++;
+                        shm->n_keys++;
                     }
                 }
-                else{
-                    char error[200];
-                    sprintf(error, "WORKER %d: MAX NUMBER OF SENSORS REACHED\n", worker.id);
-                    errorlog(error);
-                    break;
-                }
             }
+            else{
+                char error[200];
+                sprintf(error, "WORKER %d: MAX NUMBER OF KEYS REACHED\n", worker.id);
+                errorlog(error);
+                break;
+            }   
         }
         //worker fica livre
         worker->status = 0;  
@@ -277,6 +308,95 @@ void enQueue(char *string) {
     q->count++;
 }
 
+void CleanUp(){ //TODO
+    //close files
+    //close pipes
+    //close semaphores
+    //close shared memory
+    //cancel threads
+    //kill processes
+    //unlink pipes
+    //destroy semaphores
+    //destroy shared memory
+    //destroy mutexes
+    //destroy conditions
+    //close log file
+    //unlink pipes
+    //free memory
+
+    if (config_file != NULL){
+        fclose(config_file);
+    }
+    if (log_file != NULL){
+        fclose(log_file);
+    }
+    if (shm != NULL){
+        shmdt(shm);
+    }
+    if (shm != NULL){
+        shmctl(shmid, IPC_RMID, NULL);
+    }
+    if (semaphore != NULL){
+        sem_close(&semaphore);
+    }
+    if (queueMutex != NULL){
+        pthread_mutex_destroy(&queueMutex);
+    }
+    if (cond != NULL){
+        pthread_cond_destroy(&cond);
+    }
+    if (queueNotEmpty != NULL){
+        pthread_cond_destroy(&queueNotEmpty);
+    }
+    if (workeravailable != NULL){
+        pthread_cond_destroy(&workeravailable);
+    }
+    if (queueNotFull != NULL){
+        pthread_cond_destroy(&queueNotFull);
+    }
+    //verificar se o pipe está aberto
+    if (sensorPipe != NULL){
+        close(sensorPipe);
+        unlink("SENSOR_PIPE");
+    }
+    if (consolePipe != NULL){
+        close(consolePipe);
+        unlink("CONSOLE_PIPE");
+    }
+    //verificar se os pipes dos workers estão abertos
+    for (int i = 0; i < c.n_workers; i++){
+        if (workers[i].readfd != NULL){
+            close(workers[i].readfd);
+        }
+        if (workers[i].writefd != NULL){
+            close(workers[i].writefd);
+        }
+    }
+    //verificar se a message queue está aberta
+    if (messageQueue != NULL){
+        msgctl(messageQueue, IPC_RMID, NULL);
+    }
+    //verificar se as threads estão abertas
+    for (int i = 0; i < 3; i++){
+        if (threads[i] != NULL){
+            pthread_cancel(threads[i]);
+        }
+    }
+    //verificar se os workers estão abertos
+    for (int i = 0; i < c.n_workers; i++){
+        if (workers[i].id != NULL){
+            wait(NULL);
+        }
+    }
+    //verificar se o alerts watcher está aberto
+    if (pid != NULL){
+        waitpid(pid, NULL, 0);
+    }
+    //verificar se a queue está aberta
+    if (q != NULL){
+        free(q);
+    }
+}
 
 
 
