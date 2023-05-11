@@ -68,7 +68,7 @@ typedef struct Sensor_Value {
 typedef struct Alert {
     char *alert_id;
     char *chave;
-    char *console_id;
+    int console_id;
     int min;
     int max;
 } alert_struct;
@@ -99,6 +99,8 @@ typedef struct queue {
 } queue;
 
 //global variables
+pthread_t *threads;
+pid_t alertswatcher_pid;
 config c;
 shared_memory *shm;
 queue *q;
@@ -115,7 +117,7 @@ void writelog(char *msg);
 void errorlog(char *msg);
 void handle_sigint_homeiot(int signum);
 void worker(worker_struct *worker);
-int alertswatcher();
+void alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();

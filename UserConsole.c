@@ -73,7 +73,6 @@
 // pipe a escrita falhar porque este já não existe.
 
 #include "includes.h"
-int valido = 0;
 
 int main(int argc, char *argv[]){
     //verifica o número de argumentos
@@ -106,7 +105,7 @@ int main(int argc, char *argv[]){
     int min = 0, max = 1;
     sensor_value *stats;
     char **sensors;
-    alert_list alerts_print;
+    alert_struct *alerts;
     char *info = malloc(sizeof(char) * 50);
 
     //verifica se o pipe existe
@@ -130,7 +129,6 @@ int main(int argc, char *argv[]){
 
     ///enquanto o pipe não for fechado
     while(fd != -1){
-
         printf("> ");
         scanf("%s", option);
 
@@ -202,18 +200,15 @@ int main(int argc, char *argv[]){
             write(fd, info, sizeof(info));
             //recebe a mensagem da message queue referente à user console
             //espera enquanto nao recebe a mensagem
-            sensors = malloc(sizeof(char*)*c.max_sensors);
-            for (int i = 0; i < c.max_sensors; i++){
-                sensors[i] = malloc(sizeof(char)*33);
-            }
-            msgrcv(msgid, &sensors, sizeof(char*)*c.max_sensors, id_console, 0);
+            msgrcv(msgid, &sensors, sizeof(sensors), id_console, 0);
             printf("USER CONSOLE SENSORS RESPONSE\n");
-            for (int i = 0; i < c.max_sensors; i++){
-                if (sensors[i] != NULL){
-                    printf("%s\n", sensors[i]);
-                }
+            //apresenta os sensores
+            printf("ID\n");
+            int i = 0;
+            while (sensors[i] != NULL){
+                printf("%s\n", sensors[i]);
+                i++;
             }
-
         }
 
         else if (strcmp(option, "add_alert") == 0){
@@ -298,19 +293,16 @@ int main(int argc, char *argv[]){
             sprintf(info, "USER_CONSOLE#%d#LIST_ALERTS", id_console);
             write(fd, info, sizeof(info));
             //recebe a mensagem da message queue referente à user console
-            alerts_print.count = 0;
-            alerts_print.alerts = malloc(sizeof(alert_struct) * c.max_alerts);
-            //espera enquanto nao recebe a mensagem
-            msgrcv(msgid, &alerts_print, sizeof(alert_list)+c.max_alerts*sizeof(alert_struct), id_console, 0);
+            msgrcv(msgid, &alerts, sizeof(alerts), id_console, 0);
             printf("USER CONSOLE LIST ALERTS RESPONSE\n");
             printf("ID       KEY        MIN   MAX\n");
-            if (alerts_print.count > 0){
-                for(int i = 0; i < alerts_print.count; i++){
-                    printf("%s   %s   %d   %d\n", alerts_print.alerts[i].id, alerts_print.alerts[i].chave, alerts_print.alerts[i].min, alerts_print.alerts[i].max);
-                }
+            int i = 0;
+            while (alerts[i].alert_id != NULL){
+                printf("%s      %s      %d   %d\n", alerts[i].alert_id, alerts[i].chave, alerts[i].min, alerts[i].max);
+                i++;
             }
-            else{
-                printf("\nNO ALERTS\n");
+            if (i == 0){
+                printf("NO ALERTS\n");
             }
         }
     }

@@ -55,7 +55,7 @@ void clean(){
         }
     }
     //wait for alerts watcher
-    waitpid(pid, NULL, 0);
+    waitpid(alertswatcher_pid, NULL, 0);
 
     //exit system
     pthread_cancel(threads[0]);
@@ -63,7 +63,6 @@ void clean(){
     pthread_cancel(threads[2]);
     sem_close(&semaphore);
     pthread_mutex_destroy(&queueMutex);
-    pthread_cond_destroy(&alertNotZero);
     pthread_cond_destroy(&queueNotEmpty);
     pthread_cond_destroy(&workeravailable);
     pthread_cond_destroy(&queueNotFull);
@@ -86,7 +85,7 @@ void handle_sigint_homeiot(int signum) { //TODO: terminar o programa
     exit(0);
 }
 
-void worker(worker_struct *worker) { ¡
+void worker(worker_struct *worker) {
     while(1){
         char info[200];
         //fecha o descritor de escrita do pipe
@@ -126,6 +125,7 @@ void worker(worker_struct *worker) { ¡
                 //envia a mensagem para o user console
                 //pela message queue
                 msgsnd(msgid, &values, sizeof(values) - sizeof(long), console_id);
+                free(values);
             }
             //se o comando for "RESET"
             else if(strcmp(command, "RESET") == 0){
@@ -151,6 +151,20 @@ void worker(worker_struct *worker) { ¡
             else if(strcmp(command, "ADD_ALERT") == 0){
                 //adiciona o alerta à memória partilhada
                 //formato da mensagem recebida "USER_CONSOLE#ID#COMMAND#ALERT_ID#CHAVE#MIN#MAX"
+                if (shm->n_alerts == c.max_alerts){
+                    char *msg = "ERROR_ALERTS_EXCEED";
+                    msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                    continue;
+                }
+                //verifica se o alerta já existe
+                token = strtok(NULL, "#");
+                for (int i=0; i < shm->n_alerts; i++){
+                    if (strcmp(shm->alerts[i].alert_id, token) == 0){
+                        char *msg = "ERROR_ALERT_EXISTS";
+                        msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                        continue;
+                    }
+                }
                 alert_struct alert;
                 token = strtok(NULL, "#");
                 strcpy(alert.alert_id, token);
@@ -164,21 +178,41 @@ void worker(worker_struct *worker) { ¡
                 //adiciona o alerta à memória partilhada
                 shm->alerts[shm->n_alerts] = alert;
                 shm->n_alerts++;
+                sem_post(&alert_sem);
             }
             //se o comando for "REMOVE_ALERT"
             else if(strcmp(command, "REMOVE_ALERT") == 0){
                 //remove o alerta da memória partilhada
                 //formato da mensagem recebida "USER_CONSOLE#ID#COMMAND#ALERT_ID"
                 token = strtok(NULL, "#");
-                for (int i=0; i < shm->n_alerts; i++){
-                    if(strcmp(shm->alerts[i].alert_id, token) == 0){
-                        //remove o alerta da memória partilhada
-                        for (int j=i; j < shm->n_alerts; j++){
-                            shm->alerts[j] = shm->alerts[j+1];
+                if(shm->n_alerts >0){
+                    for (int i=0; i < shm->n_alerts; i++){
+                        if(strcmp(shm->alerts[i].alert_id, token) == 0){
+                            //remove o alerta da memória partilhada
+                            for (int j=i; j < shm->n_alerts; j++){
+                                shm->alerts[j] = shm->alerts[j+1];
+                            }
+                            shm->n_alerts--;
+                            //envia a mensagem para o user console
+                            //pela message queue
+                            char *msg = "OK";
+                            msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                            break;
                         }
-                        shm->n_alerts--;
+                        //se o alerta não existir
+                        if(i == shm->n_alerts - 1){
+                            //envia a mensagem para o user console
+                            //pela message queue
+                            char *msg = "ERROR_NOT_EXISTS";
+                            msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                        }
                     }
                 }
+                else{
+                    char *msg = "ERROR_NOT_EXISTS";
+                    msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                }
+                
             }
             //se o comando for "LIST_ALERTS"
             else if(strcmp(command, "LIST_ALERTS") == 0){
@@ -258,7 +292,7 @@ void alertswatcher(){ //
     //verifica se a shared memory tem valores
     while (1){
         //espera pelo semaforo que indica que há valores na shared memory
-        sem_wait(&alertMutex);
+        sem_wait(&sensor_sem);
         for(int j = 0; j < shm->n_sensors; j++){
             if(strcmp(shm->alerts[i].chave, shm->sensors[j].chave) == 0){
                 for(int k = 0; k < shm->sensors[j].n_values; k++){

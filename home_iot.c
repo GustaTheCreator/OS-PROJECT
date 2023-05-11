@@ -52,6 +52,8 @@ int main(int argc, char *argv[]){
     if (c.queue_size < 1 || c.n_workers < 1 || c.max_keys < 1 || c.max_sensors < 1 || c.max_alerts < 0){
         errorlog("INVALID CONFIG FILE\n");
         fclose(configfile);
+        fclose(log_file);
+        pthread_mutex_destroy(&mutex_log);
         exit(1);
     }
     writelog("CONFIG FILE READ\n");
@@ -187,7 +189,6 @@ int main(int argc, char *argv[]){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
         unlink("SENSOR_PIPE");
@@ -202,7 +203,6 @@ int main(int argc, char *argv[]){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         pthread_cond_destroy(&workeravailable);
         shmdt(shm);
         shmctl(shmid, IPC_RMID, NULL);
@@ -216,7 +216,6 @@ int main(int argc, char *argv[]){
         errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         pthread_cond_destroy(&workeravailable);
         pthread_cond_destroy(&queueNotFull);
         shmdt(shm);
@@ -236,15 +235,14 @@ int main(int argc, char *argv[]){
     worker_struct *workers = malloc(c.n_workers*sizeof(worker));
 
     //initialize threads
-    pthread_t threads[3]; //dispatcher, sensor reader, console reader
-
+    //dispatcher, sensor reader, console reader
+    threads = malloc(3*sizeof(pthread_t));
     //thread for dispatcher
     // Dispatcher(q, workers, fd_worker);
     if(pthread_create(&threads[0], NULL, (void *)Dispatcher, NULL) != 0){
         errorlog("ERROR CREATING DISPATCHER THREAD\n");
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         pthread_cond_destroy(&queueNotEmpty);
         pthread_cond_destroy(&workeravailable);
         pthread_cond_destroy(&queueNotFull);
@@ -262,7 +260,6 @@ int main(int argc, char *argv[]){
         pthread_cancel(threads[0]);
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         pthread_cond_destroy(&queueNotEmpty);
         pthread_cond_destroy(&workeravailable);
         pthread_cond_destroy(&queueNotFull);
@@ -281,7 +278,6 @@ int main(int argc, char *argv[]){
         pthread_cancel(threads[1]);
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         pthread_cond_destroy(&queueNotEmpty);
         pthread_cond_destroy(&workeravailable);
         pthread_cond_destroy(&queueNotFull);
@@ -294,21 +290,20 @@ int main(int argc, char *argv[]){
     writelog("CONSOLE READER THREAD CREATED\n");
 
     //initialize alerts watcher
-    pid_t pid = fork();
-    if(pid == 0){
+    alertswatcher_pid = fork();
+    if(alertswatcher_pid == 0){
         alertswatcher();
     }
-    else if(pid > 0){
+    else if(alertswatcher_pid > 0){
         writelog("ALERTS WATCHER PROCESS CREATED\n");
     }
-    else if (pid < 0) {
+    else if (alertswatcher_pid < 0){
         errorlog("ERROR CREATING ALERTS WATCHER PROCESS\n");
         pthread_cancel(threads[0]);
         pthread_cancel(threads[1]);
         pthread_cancel(threads[2]);
         sem_close(&semaphore);
         pthread_mutex_destroy(&queueMutex);
-        pthread_cond_destroy(&alertNotZero);
         pthread_cond_destroy(&queueNotEmpty);
         pthread_cond_destroy(&workeravailable);
         pthread_cond_destroy(&queueNotFull);
@@ -354,7 +349,6 @@ int main(int argc, char *argv[]){
             }
             sem_close(&semaphore);
             pthread_mutex_destroy(&queueMutex);
-            pthread_cond_destroy(&alertNotZero);
             pthread_cond_destroy(&queueNotEmpty);
             pthread_cond_destroy(&workeravailable);
             pthread_cond_destroy(&queueNotFull);
