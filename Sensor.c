@@ -9,6 +9,7 @@ int messages_sent = 0;
 
 void sigint_handler_sensor(int signum);
 void sigstp_handler_sensor(int signum);
+int fd;
 
 //$ sensor {identificador do sensor} {intervalo entre envios em segundos(>=0)} {chave} {valor inteiro mínimo a ser enviado} {valor inteiro máximo a ser enviado}
 
@@ -21,7 +22,6 @@ int main(int argc, char *argv[]) {
     }
 
     //Open SENSOR_PIPE for writing
-    int fd;
     // verifica se o pipe existe
     if(access("SENSOR_PIPE", F_OK) == -1){
         printf("SENSOR_PIPE DOES NOT EXIST\n");
@@ -111,6 +111,7 @@ int main(int argc, char *argv[]) {
     
     //liberta os recursos
     close(fd);
+    unlink("SENSOR_PIPE");
     free(s.sensor_id);
     free(s.chave);
     exit(0);
@@ -120,11 +121,12 @@ int main(int argc, char *argv[]) {
 void sigint_handler_sensor(int signo){
     sigint_received_sensor = 1;
     printf("\nSENSOR STOPPING\n");
+    close(fd);
+    unlink("SENSOR_PIPE");
     exit(0);
 }
 
 //signal handler para SIGTSTP : apresenta o numero de mensagens enviadas
 void sigstp_handler_sensor(int signo){
     printf("\nMESSAGES SENT: %d\n", messages_sent);
-    exit(0);
 }

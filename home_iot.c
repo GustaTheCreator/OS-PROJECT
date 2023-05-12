@@ -79,7 +79,7 @@ int main(int argc, char *argv[]){
     fclose(configfile);
 
     //creates shared memory
-    int size = sizeof(shared_memory) + c.max_sensors*sizeof(sensor_struct) + c.max_alerts*sizeof(alert_struct) + c.n_workers*sizeof(worker_struct);
+    int size = sizeof(shared_memory) + c.max_sensors*sizeof(sensor_struct) + c.max_alerts*sizeof(alert_struct) + c.n_workers*sizeof(worker_struct) + c.max_sensors*sizeof(char*);
     int shmid = shmget(IPC_PRIVATE, size, IPC_CREAT | 0777);
     if (shmid == -1){
         errorlog("ERROR CREATING SHARED MEMORY\n");
@@ -117,8 +117,27 @@ int main(int argc, char *argv[]){
     shm->n_keys = 0;
     shm->n_workers = 0;
     shm->alerts = (alert_struct*) (shm + 1);
-    shm->sensors = (sensor_value*) (shm->alerts + c.max_alerts);
-    shm->workers =  (worker_struct*) (shm->sensors + c.max_sensors);
+    shm->sensors = (sensor_value*) (shm->alerts + c.max_sensors);
+    shm->sensor_ids = (char**) (shm->sensors + c.max_sensors);
+    shm->workers =  (worker_struct*) (shm->sensors + c.n_workers);
+
+    for(int i = 0; i < c.max_sensors; i++){
+        shm->sensors[i].last = 0;
+        shm->sensors[i].max = 0;
+        shm->sensors[i].min = 0;
+        shm->sensors[i].n_values = 0;
+        shm->sensors[i].verified = 0;
+    }
+
+    for(int i = 0; i < c.max_alerts; i++){
+        strcpy(shm->alerts[i].alert_id, "-1");
+        strcpy(shm->alerts[i].chave, "-1");
+        shm->alerts[i].console_id = 0;
+        shm->alerts[i].max = 0;
+        shm->alerts[i].min = 0;
+    }
+
+
     writelog("SHARED MEMORY INITIALIZED\n");
 
     //creates message queue

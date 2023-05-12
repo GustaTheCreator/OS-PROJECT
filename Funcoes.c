@@ -480,17 +480,13 @@ void alertswatcher(){
 }
 
 void deQueue(queue *q, char *string) {
-    // processa a mensagem na queue
-    for(int i = 0; i < q->count - 1; i++){
-        if (strcmp(q->array[i], string) == 0) {
-            for (int j = i; j < q->count - 1; j++) {
-                strcpy(q->array[j], q->array[j + 1]);
-            }
-            q->count--;
-            break;//sai do ciclo
+    for(int i = 0; i < q->count; i++){
+        strcpy(string, q->array[i]);
+        for(int j = i; j < q->count - 1; j++){
+            strcpy(q->array[j], q->array[j + 1]);
         }
+        q->count--;
     }
-
 }
 
 void ConsoleReader(){
