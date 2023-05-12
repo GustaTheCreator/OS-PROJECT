@@ -29,14 +29,15 @@
 #define MIN 3
 
 sem_t semaphore;
+pthread_mutex_t mutex_log;
+pthread_mutexattr_t attrmutex_log;
 pthread_cond_t workeravailable;
 pthread_condattr_t attrWorkerAvailable;
 pthread_mutex_t queueMutex;
+pthread_mutex_t queueMutexWorker;
 pthread_cond_t queueNotEmpty;
 pthread_cond_t queueNotFull;
-pthread_mutex_t mutex_log;
 pthread_mutex_t alertMutex;
-
 
 typedef struct Config {
     int queue_size;
@@ -61,8 +62,12 @@ typedef struct Sensor_List {
 
 typedef struct Sensor_Value {
     char *chave;
-    int *values;
+    int last;
+    int max;
+    int min;
+    int avg;
     int n_values;
+    int verified;
 } sensor_value;
 
 typedef struct Alert {
@@ -73,16 +78,6 @@ typedef struct Alert {
     int max;
 } alert_struct;
 
-typedef struct shared_memory {
-    int n_alerts;
-    int n_sensors;
-    int n_keys;
-    int n_workers;
-    alert_struct *alerts;
-    sensor_value *sensors;
-    char **sensor_ids;
-} shared_memory;
-
 typedef struct worker_struct {
     //pid, disponibilidade
     int id;
@@ -91,6 +86,20 @@ typedef struct worker_struct {
     int writefd;
     int readfd;
 } worker_struct;
+
+typedef struct shared_memory {
+    int n_alerts;
+    int n_sensors;
+    int n_keys;
+    int n_workers;
+    alert_struct *alerts;
+    sensor_value *sensors;
+    char **sensor_ids;
+    worker_struct *workers;
+    sem_t alert_sem;
+    pthread_mutex_t shm_mutex;
+    pthread_mutexattr_t shm_mutex_attr;
+} shared_memory;
 
 typedef struct queue {
     char **array;
@@ -101,9 +110,10 @@ typedef struct queue {
 //global variables
 pthread_t *threads;
 pid_t alertswatcher_pid;
+pid_t paizao;
 config c;
 shared_memory *shm;
-queue *q;
+queue q;
 worker_struct *workers;
 FILE *log_file;
 int msgid;
@@ -111,17 +121,22 @@ int available_workers;
 int shmid;
 int fdConsole;
 int fdSensor;
+int sigintworker;
+int sigintalertswatcher;
 
 
 void writelog(char *msg);
 void errorlog(char *msg);
 void handle_sigint_homeiot(int signum);
-void worker(worker_struct *worker);
+void worker(worker_struct worker);
 void alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
-void deQueue();
-void enQueue(char *string);
+void deQueue(queue *q, char *string);
+void enQueue(queue *q, char *string);
+void clean();
+void handle_sigint_worker(int signum);
+void handle_sigint_alertswatcher(int signum);
 
 #endif

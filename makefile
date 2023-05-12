@@ -20,12 +20,15 @@ all: Sensor UserConsole Home_iot
 
 Home_iot: $(OBJS2)
 	$(CC) -g $(OBJS2) -o $(OUT2) -pthread
+	cp $(OUT2) /home/user/Desktop/OS-PROJECT/$(OUT2)
 
 UserConsole: $(OBJS1)
 	$(CC) -g $(OBJS1) -o $(OUT1) -pthread
+	cp $(OUT1) /home/user/Desktop/OS-PROJECT/$(OUT1)
 
 Sensor: $(OBJS0) 
 	$(CC) -g $(OBJS0) -o $(OUT0) -pthread
+	cp $(OUT0) /home/user/Desktop/OS-PROJECT/$(OUT0)
 
 Funcoes.o: Funcoes.c
 	$(CC) $(FLAGS) Funcoes.c

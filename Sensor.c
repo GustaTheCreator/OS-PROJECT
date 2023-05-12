@@ -32,18 +32,6 @@ int main(int argc, char *argv[]) {
         printf("CANNOT OPEN SENSOR_PIPE FOR WRITING\n");
         exit(1);
     }
-
-    //verifica se o semaforo existe
-    if(access("SENSOR_SEM", F_OK) == -1){
-        printf("SENSOR_SEM DOES NOT EXIST\n");
-        exit(1);
-    }
-
-    //verifica se o semaforo esta bloqueado
-    if(sem_trywait(sensor_sem) == -1){
-        printf("SENSOR SEMAPHORE IS LOCKED\n");
-        exit(1);
-    }
     //decrementa o semaforo
     //sem_wait(sensor_sem);
     sensor_struct s;
@@ -107,7 +95,7 @@ int main(int argc, char *argv[]) {
 
         //formata a informacao a enviar em string "sensor_id#chave#valor"
         char info[100];
-        sprintf(info, "#%s#%s#%d", s.sensor_id, s.chave, valor);
+        sprintf(info, "%s#%s#%d", s.sensor_id, s.chave, valor);
 
         printf("Value: %d\n", valor);
 
@@ -125,19 +113,18 @@ int main(int argc, char *argv[]) {
     close(fd);
     free(s.sensor_id);
     free(s.chave);
-    sem_post(sensor_sem);
     exit(0);
 }
 
 //signal handler para SIGINT : termina o sensor
 void sigint_handler_sensor(int signo){
     sigint_received_sensor = 1;
-    printf("SENSOR STOPPING\n");
+    printf("\nSENSOR STOPPING\n");
     exit(0);
 }
 
 //signal handler para SIGTSTP : apresenta o numero de mensagens enviadas
 void sigstp_handler_sensor(int signo){
-    printf("MESSAGES SENT: %d\n", messages_sent);
+    printf("\nMESSAGES SENT: %d\n", messages_sent);
     exit(0);
 }

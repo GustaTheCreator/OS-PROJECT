@@ -106,6 +106,7 @@ int main(int argc, char *argv[]){
     sensor_value *stats;
     char **sensors;
     alert_struct *alerts;
+    int n_sensors = 0;
     char *info = malloc(sizeof(char) * 50);
 
     //verifica se o pipe existe
@@ -138,45 +139,16 @@ int main(int argc, char *argv[]){
             //formata a mensagem
             sprintf(info, "USER_CONSOLE#%d#STATS", id_console);
             write(fd, info, sizeof(info));
-
-            //recebe a mensagem da message queue referente à user console
-            msgrcv(msgid, &stats, sizeof(sensor_value), id_console, 0);
-            int count = 0;
-            //conta o número de keys
-            while (stats[count].chave!= NULL){
-                count++;
-            }
-
-            //apresenta as estatisticas
+            msgrcv(msgid, &n_sensors, sizeof(int), id_console, 0);
             printf("USER CONSOLE STATS RESPONSE\n");
             printf("KEY        LAST   MIN   MAX   AVG   COUNT\n");
-            if (count == 0){
+            if (n_sensors == 0){
                 printf("NO DATA\n");
             }
-            else{ //       TODO
-                //last é o último valor recebido
-                //min é o valor mínimo recebido
-                
-                //max é o valor máximo recebido
-                //avg é a média dos valores recebidos
-                //count é o número de valores recebidos
-
-                for (int i = 0; i < count; i++){
-                    int last = stats[i].values[stats[i].n_values - 1];
-                    int minimo = stats[i].values[0];
-                    int maximo = stats[i].values[0];
-                    int soma = 0;
-                    for (int j = 0; j < stats[i].n_values; j++){
-                        if (stats[i].values[j] < minimo){
-                            minimo = stats[i].values[j];
-                        }
-                        if (stats[i].values[j] > maximo){
-                            maximo = stats[i].values[j];
-                        }
-                        soma += stats[i].values[j];
-                    }
-                    int avg = soma / stats[i].n_values;
-                    printf("%s      %d   %d   %d   %d   %d\n", stats[i].chave, last, minimo, maximo, avg, stats[i].n_values); 
+            else{
+                msgrcv(msgid, &stats, sizeof(sensor_value), id_console, 0);
+                for (int i = 0; i < n_sensors; i++){
+                    printf("%s        %d   %d   %d   %d   %d\n", stats[i].chave, stats[i].last, stats[i].min, stats[i].max, stats[i].avg, stats[i].n_values);
                 }
             }
             
@@ -215,7 +187,7 @@ int main(int argc, char *argv[]){
             printf("USER CONSOLE ADD ALERT REQUEST\n");
             // adiciona uma nova regra de alerta ao sistema
             // verifica o número de argumentos
-            if (argc != 6) {
+            if (argc != 5) {
                 printf("INVALID NUMBER OF ARGUMENTS\n");
                 printf("USAGE: add_alert [id] [chave] [minimo] [maximo]\n");
                 //limpa o buffer
