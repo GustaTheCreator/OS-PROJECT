@@ -226,6 +226,10 @@ int main(int argc, char *argv[]){
     //initialize queue
     queue q;
     q.array = malloc(c.queue_size * sizeof(char*));
+    for(int i = 0; i < c.queue_size; i++){
+        q.array[i] = malloc(100 * sizeof(char));
+        strcpy(q.array[i], "-1");
+    }
     q.size = c.queue_size;
     q.count = 0;
 
