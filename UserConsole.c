@@ -86,7 +86,36 @@ int main(int argc, char *argv[]){
         printf("INVALID ID\n");
         exit(1);
     }
-    int id_console = atoi(argv[1]);
+
+    //verifica se o pipe existe
+    if (access("CONSOLE_PIPE", F_OK) == -1){
+        printf("CONSOLE_PIPE DOES NOT EXIST\n");
+        exit(0);
+    }
+    
+    //abre o pipe para escrita
+    int fd = open("CONSOLE_PIPE", O_WRONLY);
+    if((fd == -1)){
+        printf("ERROR OPENING CONSOLE_PIPE\n");
+        exit(0);
+    }
+
+    msgkey = ftok("/tmp", 'a');
+
+    // Create the message queue
+    msgid = msgget(msgkey, IPC_CREAT | 0666);
+    if (msgid == -1) {
+        printf("ERROR CREATING MESSAGE QUEUE\n");
+        exit(1);
+    }
+
+    msg_console.mtype = atoi(argv[1]);
+
+    //cria a thread que vai receber as mensagens
+    pthread_create(&thread_message, NULL, (void *) message_reciever, NULL);
+
+
+    id_console = atoi(argv[1]);
 
     printf("WELCOME TO THE USER CONSOLE %d\n", id_console);
     printf("                                     exit - sai do user console\n");
@@ -103,31 +132,9 @@ int main(int argc, char *argv[]){
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
-    sensor_value *stats;
-    char **sensors;
-    alert_struct *alerts;
-    int n_sensors = 0;
     char *info = malloc(sizeof(char) * 50);
-
-    //verifica se o pipe existe
-    if (access("CONSOLE_PIPE", F_OK) == -1){
-        printf("CONSOLE_PIPE DOES NOT EXIST\n");
-        exit(1);
-    }
     
-    //abre o pipe para escrita
-    int fd = open("CONSOLE_PIPE", O_WRONLY);
-    if((fd == -1)){
-        printf("ERROR OPENING CONSOLE_PIPE\n");
-        exit(1);
-    }
-
-    //verifica se a message queue existe
-    if (msgid == -1){
-        printf("MESSAGE QUEUE DOES NOT EXIST\n");
-        exit(1);
-    }
-
+    thread_flag = 0;
     ///enquanto o pipe não for fechado
     while(fd != -1){
         printf("> ");
@@ -139,24 +146,11 @@ int main(int argc, char *argv[]){
             //formata a mensagem
             sprintf(info, "USER_CONSOLE#%d#STATS", id_console);
             write(fd, info, sizeof(info));
-            msgrcv(msgid, &n_sensors, sizeof(int), id_console, 0);
-            printf("USER CONSOLE STATS RESPONSE\n");
-            printf("KEY        LAST   MIN   MAX   AVG   COUNT\n");
-            if (n_sensors == 0){
-                printf("NO DATA\n");
-            }
-            else{
-                msgrcv(msgid, &stats, sizeof(sensor_value), id_console, 0);
-                for (int i = 0; i < n_sensors; i++){
-                    printf("%s        %d   %d   %d   %d   %d\n", stats[i].chave, stats[i].last, stats[i].min, stats[i].max, stats[i].avg, stats[i].n_values);
-                }
-            }
-            
         }
 
         else if (strcmp(option, "exit") == 0){
             printf("USER CONSOLE EXIT REQUEST\n");
-            close(fd);
+            thread_flag = 1;
             break;
         }
 
@@ -170,17 +164,6 @@ int main(int argc, char *argv[]){
             printf("USER CONSOLE SENSORS REQUEST\n");
             sprintf(info, "USER_CONSOLE#%d#SENSORS", id_console);
             write(fd, info, sizeof(info));
-            //recebe a mensagem da message queue referente à user console
-            //espera enquanto nao recebe a mensagem
-            msgrcv(msgid, &sensors, sizeof(sensors), id_console, 0);
-            printf("USER CONSOLE SENSORS RESPONSE\n");
-            //apresenta os sensores
-            printf("ID\n");
-            int i = 0;
-            while (sensors[i] != NULL){
-                printf("%s\n", sensors[i]);
-                i++;
-            }
         }
 
         else if (strcmp(option, "add_alert") == 0){
@@ -218,18 +201,6 @@ int main(int argc, char *argv[]){
                 }
                 sprintf(info, "USER_CONSOLE#%d#ADD_ALERT#%s#%s#%d#%d", id_console, id, key, min, max);
                 write(fd, info, sizeof(info));
-                char *resposta = malloc(sizeof(char) * 50);
-                msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0);
-                printf("USER CONSOLE ADD ALERT RESPONSE\n");
-                if (strcmp(resposta, "OK") == 0){
-                    printf("OK\n");
-                }
-                else if (strcmp(resposta, "ERROR_ALERTS_EXCEED") == 0){
-                    printf("ERROR: NUMBER OF ALERTS EXCEED\n");
-                }
-                else if (strcmp(resposta, "ERROR_ALREADY_EXISTS") == 0){
-                    printf("ERROR: ALERT ALREADY EXISTS\n");
-                }
             }
         }
 
@@ -248,15 +219,6 @@ int main(int argc, char *argv[]){
                 sprintf(info, "USER_CONSOLE#%d#REMOVE_ALERT#%s", id_console, id);
                 write(fd, info, sizeof(info));
                 //recebe a mensagem da message queue referente à user console
-                char *resposta = malloc(sizeof(char) * 50);
-                msgrcv(msgid, &resposta, sizeof(char) * 50, id_console, 0);
-                printf("USER CONSOLE REMOVE ALERT RESPONSE\n");
-                if (strcmp(resposta, "ERROR_NOT_EXISTS") == 0){
-                    printf("ERROR: ALERT DOES NOT EXIST\n");
-                }
-                else if (strcmp(resposta, "OK") == 0){
-                    printf("OK\n");
-                }
             }
         }
 
@@ -265,25 +227,32 @@ int main(int argc, char *argv[]){
             sprintf(info, "USER_CONSOLE#%d#LIST_ALERTS", id_console);
             write(fd, info, sizeof(info));
             //recebe a mensagem da message queue referente à user console
-            msgrcv(msgid, &alerts, sizeof(alerts), id_console, 0);
             printf("USER CONSOLE LIST ALERTS RESPONSE\n");
             printf("ID       KEY        MIN   MAX\n");
-            int i = 0;
-            while (alerts[i].alert_id != NULL){
-                printf("%s      %s      %d   %d\n", alerts[i].alert_id, alerts[i].chave, alerts[i].min, alerts[i].max);
-                i++;
-            }
-            if (i == 0){
-                printf("NO ALERTS\n");
-            }
         }
     }
-    if(fd != -1){
-        close(fd);
-    }
+    //espera pela thread
+    thread_flag = 1;
+    pthread_join(thread_message, NULL);
+    pthread_cancel(thread_message);
     free(option);
     free(id);
     free(key);
     //termina o programa
     exit(0);
+}
+
+//função que recebe as mensagens da message queue, para fazer uma thread
+void message_reciever(){
+    //verifica se a message queue existe
+    //recebe a mensagem da message queue referente à user console
+    //dá print à mensagem recebida
+    while(thread_flag == 0){
+        if (msgrcv(msgid, &msg_console, sizeof(msgtext)-sizeof(long), 0, 0) == -1){
+            printf("ERROR RECEIVING MESSAGE\n");
+            exit(1);
+        }
+        printf("%s\n", msg_console.mtext);
+    }
+    pthread_exit(NULL);
 }

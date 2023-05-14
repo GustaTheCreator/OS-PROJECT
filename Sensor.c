@@ -10,6 +10,7 @@ int messages_sent = 0;
 void sigint_handler_sensor(int signum);
 void sigstp_handler_sensor(int signum);
 int fd;
+sensor_struct s;
 
 //$ sensor {identificador do sensor} {intervalo entre envios em segundos(>=0)} {chave} {valor inteiro mínimo a ser enviado} {valor inteiro máximo a ser enviado}
 
@@ -34,7 +35,6 @@ int main(int argc, char *argv[]) {
     }
     //decrementa o semaforo
     //sem_wait(sensor_sem);
-    sensor_struct s;
     s.sensor_id = argv[1];
     s.segundos = atoi(argv[2]);
     s.chave = argv[3];
@@ -83,13 +83,23 @@ int main(int argc, char *argv[]) {
     printf("SENSOR STARTING\n");
 
     //instala o signal handler para SIGINT
-    signal(SIGINT, sigint_handler_sensor);
+    struct sigaction sb;
+    sb.sa_handler = sigint_handler_sensor;
+    sigemptyset(&sb.sa_mask);
+    sb.sa_flags = 0;
+    sigaction(SIGINT, &sb, NULL);
+
 
     //instala o signal handler para SIGTSTP
-    signal(SIGTSTP, sigstp_handler_sensor);
+    struct sigaction sa;
+    sa.sa_handler = sigstp_handler_sensor;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGTSTP, &sa, NULL);
+
 
     //envia informaoes para o sensor reader
-    while(sigint_received_sensor == 0){
+    while(1){
         //gera um numero random entre minimo e maximo
         int valor = rand() % (s.max - s.minimo + 1) + s.minimo;
 
@@ -109,11 +119,6 @@ int main(int argc, char *argv[]) {
         sleep(s.segundos);
     }
     
-    //liberta os recursos
-    close(fd);
-    unlink("SENSOR_PIPE");
-    free(s.sensor_id);
-    free(s.chave);
     exit(0);
 }
 
@@ -122,7 +127,6 @@ void sigint_handler_sensor(int signo){
     sigint_received_sensor = 1;
     printf("\nSENSOR STOPPING\n");
     close(fd);
-    unlink("SENSOR_PIPE");
     exit(0);
 }
 

@@ -99,6 +99,8 @@ typedef struct shared_memory {
     sem_t alert_sem;
     pthread_mutex_t shm_mutex;
     pthread_mutexattr_t shm_mutex_attr;
+    pthread_mutex_t shm_mutex_worker;
+    pthread_mutexattr_t shm_mutex_worker_attr;
 } shared_memory;
 
 typedef struct queue {
@@ -107,6 +109,12 @@ typedef struct queue {
     int count;
 } queue;
 
+//structs for message queues
+typedef struct msgtext {
+    long mtype;
+    char mtext[100];
+} msgtext;
+
 //global variables
 pthread_t *threads;
 pid_t alertswatcher_pid;
@@ -114,7 +122,6 @@ pid_t paizao;
 config c;
 shared_memory *shm;
 queue q;
-worker_struct *workers;
 FILE *log_file;
 int msgid;
 int available_workers;
@@ -123,6 +130,12 @@ int fdConsole;
 int fdSensor;
 int sigintworker;
 int sigintalertswatcher;
+int id_console;
+pthread_t thread_message;
+pid_t console_pid;
+key_t msgkey;
+msgtext msg_console;
+int thread_flag;
 
 
 void writelog(char *msg);
@@ -138,5 +151,6 @@ void enQueue(queue *q, char *string);
 void clean();
 void handle_sigint_worker(int signum);
 void handle_sigint_alertswatcher(int signum);
+void message_reciever();
 
 #endif

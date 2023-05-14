@@ -44,8 +44,8 @@ void clean(){
             if (shm->workers[i].status == 1){
                 waitpid(shm->workers[i].pid, &shm->workers[i].status, 0);
             }
-            close(workers[i].writefd);
-            close(workers[i].readfd);
+            close(shm->workers[i].writefd);
+            close(shm->workers[i].readfd);
             kill(shm->workers[i].pid, SIGKILL);
         }
     }
@@ -75,7 +75,7 @@ void clean(){
     exit(0);
 }
 
-void handle_sigint_homeiot(int signum) { //TODO: terminar o programa
+void handle_sigint_homeiot(int signum) { 
     writelog("SIGNAL SIGINT RECEIVED\n");
     writelog("HOME_IOT SIMULATOR CLOSING\n");
     clean();
@@ -103,13 +103,11 @@ void worker(worker_struct worker) {
     }
     while(1){
         //fecha o descritor de escrita do pipe
-        sprintf(info, "WORKER %d: WAITING FOR MESSAGE\n", worker.id);
-        writelog(info);
+        pthread_mutex_lock(&shm->shm_mutex);
         close(worker.writefd);
         //altera o status do worker para 1
         worker.status = 1;
-        pthread_mutex_lock(&shm->shm_mutex);
-        shm->n_workers++;
+        shm->n_workers--;
         pthread_mutex_unlock(&shm->shm_mutex);
         //lê a mensagem do pipe
         char msg[200];
@@ -125,6 +123,7 @@ void worker(worker_struct worker) {
         char *token = strtok(msg, "#");
         //se a mensagem for de um user console
         //formato da mensagem: "USER_CONSOLE#ID#COMMANDO"
+        msgtext resposta;
         if (strcmp(token, "USER_CONSOLE") == 0){
             sprintf(info, "WORKER %d: RECEIVED MESSAGE FROM USER_CONSOLE\n", worker.id);
             writelog(info);
@@ -133,25 +132,24 @@ void worker(worker_struct worker) {
             token = strtok(NULL, "#");
             char *command = token;
             //se o comando for "STATS"
+            resposta.mtype = console_id;
             if(strcmp(command, "STATS") == 0){
                 sprintf(info, "WORKER %d: COMMAND STATS\n", worker.id);
                 writelog(info);
                 //key, array of values, n_values
                 pthread_mutex_lock(&shm->shm_mutex);
-                sensor_value *values = (sensor_value *) malloc(sizeof(sensor_value) * c.max_sensors);
+                //Key   Last   Min   Max   Avg   Count 
                 for (int i=0; i < c.max_keys; i++){
-                    strcpy(values[i].chave, shm->sensors[i].chave);
-                    values[i].n_values = shm->sensors[i].n_values;
-                    values[i].last = shm->sensors[i].last;
-                    values[i].max = shm->sensors[i].max;
-                    values[i].min = shm->sensors[i].min;
-                    values[i].avg = shm->sensors[i].avg;
+                    // strcpy(values[i].chave, shm->sensors[i].chave);
+                    // values[i].n_values = shm->sensors[i].n_values;
+                    // values[i].last = shm->sensors[i].last;
+                    // values[i].max = shm->sensors[i].max;
+                    // values[i].min = shm->sensors[i].min;
+                    // values[i].avg = shm->sensors[i].avg;
+                    sprintf(resposta.mtext, "%s   %d   %d   %d   %d   %d", shm->sensors[i].chave, shm->sensors[i].last, shm->sensors[i].min, shm->sensors[i].max, shm->sensors[i].avg, shm->sensors[i].n_values);
+                    msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                 }
                 pthread_mutex_unlock(&shm->shm_mutex);
-                //envia a mensagem para o user console
-                //pela message queue
-                msgsnd(msgid, &values, sizeof(values) - sizeof(long), console_id);
-                free(values);
                 sprintf(info, "WORKER %d: SENT MESSAGE TO USER_CONSOLE\n", worker.id);
                 writelog(info);
             }
@@ -165,23 +163,29 @@ void worker(worker_struct worker) {
                     pthread_mutex_unlock(&shm->shm_mutex);
                     sprintf(info, "WORKER %d: NO SENSORS TO RESET\n", worker.id);
                     writelog(info);
+                    strcpy(resposta.mtext, "ERROR");
+                    msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                     continue;
                 }
-                for(int i=0; i < c.max_keys; i++){
+                for(int i=0; i < shm->n_sensors; i++){
                     shm->sensors[i].n_values = 0;
                     shm->sensors[i].last = 0;
                     shm->sensors[i].max = 0;
                     shm->sensors[i].min = 0;
                     shm->sensors[i].avg = 0;
                 }
+
                 //limpa todos os sensores
                 shm->n_sensors = 0;
                 for(int i=0; i < c.max_sensors; i++){
                     shm->sensor_ids[i] = NULL;
                 }
+
                 pthread_mutex_unlock(&shm->shm_mutex);
                 sprintf(info, "WORKER %d: RESET COMPLETE\n", worker.id);
                 writelog(info);
+                strcpy(resposta.mtext, "OK");
+                msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), 0);
             }
             //se o comando for "SENSORS"
             else if(strcmp(command, "SENSORS") == 0){
@@ -190,7 +194,10 @@ void worker(worker_struct worker) {
                 //envia a mensagem para o user console
                 //pela message queue
                 pthread_mutex_lock(&shm->shm_mutex);
-                msgsnd(msgid, &shm->sensor_ids, sizeof(shm->sensor_ids) - sizeof(long), console_id);
+                for(int i=0; i < shm->n_sensors; i++){
+                    sprintf(resposta.mtext, "%s", shm->sensor_ids[i]);
+                    msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
+                }
                 pthread_mutex_unlock(&shm->shm_mutex);
             }
             //se o comando for "ADD_ALERT"
@@ -205,8 +212,8 @@ void worker(worker_struct worker) {
                 if (shm->n_alerts == c.max_alerts){
                     sprintf(info, "WORKER %d: MAX ALERTS EXCEEDED\n", worker.id);
                     writelog(info);
-                    char *msg = "ERROR_ALERTS_EXCEED";
-                    msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                    strcpy(resposta.mtext, "ERROR_MAX_ALERTS");
+                    msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                     pthread_mutex_unlock(&shm->shm_mutex);
                     continue;
                 }
@@ -224,8 +231,8 @@ void worker(worker_struct worker) {
                     if (strcmp(shm->alerts[i].alert_id, alert_id) == 0){
                         sprintf(info, "WORKER %d: ALERT %s ALREADY EXISTS\n",worker.id, shm->alerts[i].alert_id);
                         writelog(info);
-                        char *msg = "ERROR_ALERT_EXISTS";
-                        msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                        sprintf(resposta.mtext, "ERROR_ALERT_EXISTS");
+                        msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                         pthread_mutex_unlock(&shm->shm_mutex);
                         continue;
                     }
@@ -243,8 +250,8 @@ void worker(worker_struct worker) {
                     if(shm->n_sensors == c.max_keys){
                         sprintf(info, "WORKER %d: MAX KEYS EXCEEDED\n", worker.id);
                         writelog(info);
-                        char *msg = "ERROR_KEYS_EXCEED";
-                        msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                        strcpy(resposta.mtext, "ERROR_MAX_KEYS");
+                        msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                         pthread_mutex_unlock(&shm->shm_mutex);
                         continue;
                     }
@@ -270,6 +277,10 @@ void worker(worker_struct worker) {
                 else{
                     shm->n_alerts++;
                 }
+                sprintf(resposta.mtext, "OK");
+                msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
+                sprintf(info, "WORKER %d: ALERT %s ADDED\n", worker.id, alert.alert_id);
+                writelog(info);
                 pthread_mutex_unlock(&shm->shm_mutex);
             }
             //se o comando for "REMOVE_ALERT"
@@ -311,8 +322,8 @@ void worker(worker_struct worker) {
                             shm->n_alerts--;
                             //envia a mensagem para o user console
                             //pela message queue
-                            char *msg = "OK";
-                            msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                            strcpy(resposta.mtext, "OK");
+                            msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                             sprintf(info, "WORKER %d: ALERT %s REMOVED\n", worker.id, token);
                             writelog(info);
                             if(shm->n_alerts == 0){
@@ -326,16 +337,18 @@ void worker(worker_struct worker) {
                             writelog(info);
                             //envia a mensagem para o user console
                             //pela message queue
-                            char *msg = "ERROR_NOT_EXISTS";
-                            msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                            strcpy(resposta.mtext, "ERROR_NOT_EXISTS");
+                            msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                         }
                     }
                 }
                 else{
                     sprintf(info, "WORKER %d: ALERT %s DOES NOT EXIST\n", worker.id, token);
                     writelog(info);
-                    char *msg = "ERROR_NOT_EXISTS";
-                    msgsnd(msgid, &msg, sizeof(msg) - sizeof(long), console_id);
+                    //envia a mensagem para o user console
+                    //pela message queue
+                    strcpy(resposta.mtext, "ERROR_NOT_EXISTS");
+                    msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
                 }
                 pthread_mutex_unlock(&shm->shm_mutex);
                 
@@ -347,13 +360,18 @@ void worker(worker_struct worker) {
                 //envia a mensagem para o user console
                 //pela message queue
                 pthread_mutex_lock(&shm->shm_mutex);
-                msgsnd(msgid, &shm->alerts, sizeof(shm->alerts) - sizeof(long), console_id);
+                for(int i=0; i < shm->n_alerts; i++){
+                    sprintf(resposta.mtext, "%s    %s  %d  %d", shm->alerts[i].alert_id, shm->alerts[i].chave, shm->alerts[i].min, shm->alerts[i].max);
+                    msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
+                }
                 pthread_mutex_unlock(&shm->shm_mutex);
             }
         }
         //se a mensagem for de um sensor
         //formato da mensagem: "SENSOR_ID#CHAVE#VALUE"
         else{
+            sprintf(info, "WORKER %d: RECEIVED MESSAGE FROM USER_CONSOLE\n", worker.id);
+            writelog(info);
             token = strtok(NULL, "#");
             char *id = token;
             token = strtok(NULL, "#");
@@ -414,10 +432,14 @@ void worker(worker_struct worker) {
         }
     
         //worker fica livre
+        pthread_mutex_lock(&shm->shm_mutex_worker);
         worker.status = 0;
         shm->n_workers++;
+        pthread_mutex_unlock(&shm->shm_mutex_worker);
         //envia o signal que há um worker livre
         pthread_cond_signal(&workeravailable);
+        //deixa o worker descansar
+        sleep(5);
     }
     exit(0);
 }
@@ -464,10 +486,11 @@ void alertswatcher(){
                             //envia a mensagem para o user console
                             //pela message queue
                             // formato da mensagem: ALERT "ID" ("CHAVE" "MIN" TO "MAX") TRIGGERED
-                            char message[200];
-                            sprintf(message, "ALERT %s (%s %d TO %d) TRIGGERED\n", shm->alerts[i].alert_id, shm->alerts[i].chave, shm->alerts[i].min, shm->alerts[i].max);
-                            msgsnd(msgid, &message, sizeof(message) - sizeof(long), shm->alerts[i].console_id);
-                            writelog(message);
+                            msgtext resposta;
+                            resposta.mtype = shm->alerts[i].console_id;
+                            sprintf(resposta.mtext, "ALERT %s (%s %d TO %d) TRIGGERED\n", shm->alerts[i].alert_id, shm->alerts[i].chave, shm->alerts[i].min, shm->alerts[i].max);
+                            msgsnd(msgid, &resposta, sizeof(resposta) - sizeof(long), 0);
+                            writelog(resposta.mtext);
                             shm->sensors[i].verified = 1;
                         }
                     }
@@ -480,12 +503,13 @@ void alertswatcher(){
 }
 
 void deQueue(queue *q, char *string) {
-    for(int i = 0; i < q->count; i++){
-        strcpy(string, q->array[i]);
-        for(int j = i; j < q->count - 1; j++){
-            strcpy(q->array[j], q->array[j + 1]);
+    // procura a string na fila e remove-a
+    for (int i = 0; i < q->count; i++) {
+        if (strcmp(q->array[i], string) == 0) {
+            strcpy(q->array[i], "-1");
+            q->count--;
+            break;
         }
-        q->count--;
     }
 }
 
@@ -495,6 +519,7 @@ void ConsoleReader(){
     fd = open("CONSOLE_PIPE", O_RDONLY);
     if ((fd == -1)) {
         errorlog("ERROR OPENING CONSOLE PIPE\n");
+        clean();
         exit(1);
     }
     while (1) {
@@ -522,9 +547,10 @@ void ConsoleReader(){
 
 void Dispatcher(){
     while (1) {
+        char info[200];
         int dequeue = 0;
         char *token;
-        char string[200] = "";
+        char string[200];
         // Retira mensagem da fila interna
         pthread_mutex_lock(&queueMutex);
         if (q.count == 0) {
@@ -544,40 +570,53 @@ void Dispatcher(){
             }
         }
         if (dequeue == 0){//se não encontrar mensagens da userconsole, envia a primeira mensagem da queue
-            strcpy(string, q.array[0]);
-            deQueue(&q, string);
+            for(int i = 0; i < q.count; i++){
+                if(strcmp(q.array[i], "-1") != 0){
+                    strcpy(string, q.array[i]);
+                    deQueue(&q, string);
+                    break;
+                }
+            }
         }
-        pthread_mutex_unlock(&queueMutex);
+        writelog("DISPATCHER: DEQUEUED SUCCESSFULLY\n");
         pthread_cond_signal(&queueNotFull);
         // verifica se a cond de workersAvailable é verdadeira
         // se nao for, espera
-        if(shm->n_workers == 0) {
+        pthread_mutex_lock(&shm->shm_mutex_worker);
+        if(shm->n_workers == 0){
             pthread_cond_wait(&workeravailable, &queueMutex);
         }
+        pthread_mutex_unlock(&shm->shm_mutex_worker);
+        pthread_mutex_unlock(&queueMutex);
 
+        pthread_mutex_lock(&shm->shm_mutex_worker);
         // envia a mensagem para um worker disponivel
         for (int i = 0; i < c.n_workers; i++) {
-            if (workers[i].status == 0) {
+            if(shm->workers[i].status == 0){
                 // worker disponivel
                 // fecha o pipe de leitura
-                close(workers[i].readfd);
+                close(shm->workers[i].readfd);
                 // envia a mensagem para o worker
-                write(workers[i].writefd, string, strlen(string));
+                write(shm->workers[i].writefd, string, strlen(string));
+                sprintf(info, "DISPATCHER: SENT MESSAGE TO WORKER %d\n", shm->workers[i].id);
+                writelog(info);
+                pthread_mutex_unlock(&shm->shm_mutex_worker);
                 break;
             }
         }
-        //envia um sinal que a fila não está cheia
     }
     pthread_exit(NULL);
 }
 
 void enQueue(queue *q, char *string) {
-    // Copy the string into the array and increment the count
-    q->array[q->count] = strdup(string);
-    q->count++;
+    for(int i = 0; i < q->count; i++){
+        if(strcmp(q->array[i], "-1") == 0){
+            strcpy(q->array[i], string);
+            q->count++;
+            break;
+        }
+    }
 }
-
-
 
 void SensorReader(){
     char info[400];
@@ -585,6 +624,7 @@ void SensorReader(){
     int fd = open("SENSOR_PIPE", O_RDONLY);
     if (fd == -1) {
         errorlog("ERROR OPENING SENSOR PIPE\n");
+        clean();
         exit(1);
     }
     while (1){
@@ -598,12 +638,15 @@ void SensorReader(){
         // se a fila estiver cheia, elimina a mensagem
         sprintf(info, "SENSOR READER: %s\n", string);
         writelog(info);
-        if (q.count == q.size) {
+        if (q.count == c.queue_size) {
+            writelog("QUEUE IS FULL\n");
             continue;
         }
         // a informação recebida é do tipo "SENSOR_ID#CHAVE#VALUE"
         // se o numero de sensores for igual ao maximo e o sensor nao existir, elimina a mensagem
+        pthread_mutex_lock(&shm->shm_mutex);
         if (shm->n_sensors == c.max_sensors) {
+            writelog("MAX NUMBER OF SENSORS REACHED\n");
             char *token = strtok(string, "#");
             token = strtok(NULL, "#");
             token = strtok(NULL, "#");
@@ -616,25 +659,17 @@ void SensorReader(){
                 }
             }
             if (sensorExists == 0) {
+                pthread_mutex_unlock(&shm->shm_mutex);
                 continue;
             }
         }
+        pthread_mutex_unlock(&shm->shm_mutex);
         // adiciona a mensagem à fila
-        if(q.count == 0){
-            writelog("SENSOR READER: QUEUE EMPTY\n");
-            //se a fila estiver vazia, envia um sinal
-            pthread_mutex_lock(&queueMutex);
-            enQueue(&q,string);
-            pthread_mutex_unlock(&queueMutex);
-            pthread_cond_signal(&queueNotEmpty);
-            writelog("SENSOR READER: ADDED MESSAGE TO QUEUE\n");
-        }
-        else{
-            pthread_mutex_lock(&queueMutex);
-            enQueue(&q,string);
-            pthread_mutex_unlock(&queueMutex);
-            writelog("SENSOR READER: ADDED MESSAGE TO QUEUE\n");
-        }   
+        //se a fila estiver vazia, envia um sinal
+        pthread_mutex_lock(&queueMutex);
+        enQueue(&q,string);
+        pthread_mutex_unlock(&queueMutex);
+        pthread_cond_signal(&queueNotEmpty);
     }
     pthread_exit(NULL);
 }

@@ -57,7 +57,6 @@ int main(int argc, char *argv[]){
     writelog("CONFIG FILE OPENED\n");
 
     //reads config file
-    config c;
     fscanf(configfile, "%d", &c.queue_size);
     fscanf(configfile, "%d", &c.n_workers);
     fscanf(configfile, "%d", &c.max_keys);
@@ -95,17 +94,34 @@ int main(int argc, char *argv[]){
 
     //initialize shm mutex attribute
     if(pthread_mutexattr_init(&shm->shm_mutex_attr) != 0){
-        printf("ERROR INITIALIZING MUTEX ATTRIBUTE\n");
+        printf("ERROR INITIALIZING SHARED MEMORY MUTEX ATTRIBUTE\n");
         clean();
         exit(1);
     }
     if(pthread_mutexattr_setpshared(&shm->shm_mutex_attr, PTHREAD_PROCESS_SHARED) != 0){
-        printf("ERROR SETTING MUTEX ATTRIBUTE\n");
+        printf("ERROR SETTING SHARED MEMORY MUTEX ATTRIBUTE\n");
         clean();
         exit(1);
     }
     if(pthread_mutex_init(&shm->shm_mutex, &shm->shm_mutex_attr) != 0){
-        errorlog("ERROR INITIALIZING MUTEX\n");
+        errorlog("ERROR INITIALIZING SHARED MEMORY MUTEX\n");
+        clean();
+        exit(1);
+    }
+
+    //initializes shm mutex worker attribute
+    if(pthread_mutexattr_init(&shm->shm_mutex_worker_attr) != 0){
+        printf("ERROR INITIALIZING SHARED MEMORY MUTEX WORKER ATTRIBUTE\n");
+        clean();
+        exit(1);
+    }
+    if(pthread_mutexattr_setpshared(&shm->shm_mutex_worker_attr, PTHREAD_PROCESS_SHARED) != 0){
+        printf("ERROR SETTING SHARED MEMORY MUTEX WORKER ATTRIBUTE\n");
+        clean();
+        exit(1);
+    }
+    if(pthread_mutex_init(&shm->shm_mutex_worker, &shm->shm_mutex_worker_attr) != 0){
+        errorlog("ERROR INITIALIZING SHARED MEMORY MUTEX WORKER \n");
         clean();
         exit(1);
     }
@@ -120,28 +136,27 @@ int main(int argc, char *argv[]){
     shm->sensors = (sensor_value*) (shm->alerts + c.max_sensors);
     shm->sensor_ids = (char**) (shm->sensors + c.max_sensors);
     shm->workers =  (worker_struct*) (shm->sensors + c.n_workers);
-
+    //inicialia os alertas, sensores, sensor_ids
+    for (int i = 0; i < c.max_alerts; i++){
+        shm->alerts[i].alert_id = "-1";
+        shm->alerts[i].chave = "-1";
+    }
+    for (int i = 0; i < c.max_sensors; i++){
+        shm->sensors[i].chave = "-1";
+        shm->sensor_ids[i] = "-1";
+    }
     for(int i = 0; i < c.max_sensors; i++){
-        shm->sensors[i].last = 0;
-        shm->sensors[i].max = 0;
-        shm->sensors[i].min = 0;
-        shm->sensors[i].n_values = 0;
-        shm->sensors[i].verified = 0;
+        shm->sensors[i].chave = "-1";
     }
 
-    for(int i = 0; i < c.max_alerts; i++){
-        strcpy(shm->alerts[i].alert_id, "-1");
-        strcpy(shm->alerts[i].chave, "-1");
-        shm->alerts[i].console_id = 0;
-        shm->alerts[i].max = 0;
-        shm->alerts[i].min = 0;
-    }
 
 
     writelog("SHARED MEMORY INITIALIZED\n");
 
+    msgkey = ftok("/tmp", 'a');
+
     //creates message queue
-    int msgid = msgget(IPC_PRIVATE, IPC_CREAT | 0777);
+    msgid = msgget(msgkey, IPC_CREAT | 0777);
     
     if (msgid  == -1){
         errorlog("ERROR CREATING MESSAGE QUEUE\n");
@@ -243,7 +258,6 @@ int main(int argc, char *argv[]){
 
 
     //initialize queue
-    queue q;
     q.array = malloc(c.queue_size * sizeof(char*));
     for(int i = 0; i < c.queue_size; i++){
         q.array[i] = malloc(100 * sizeof(char));
@@ -251,51 +265,6 @@ int main(int argc, char *argv[]){
     }
     q.size = c.queue_size;
     q.count = 0;
-
-
-    //initialize threads
-    //dispatcher, sensor reader, console reader
-    threads = malloc(3*sizeof(pthread_t));
-    //thread for dispatcher
-    // Dispatcher(q, workers, fd_worker);
-    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, NULL) != 0){
-        errorlog("ERROR CREATING DISPATCHER THREAD\n");
-        clean();
-        exit(1);
-    }
-    writelog("DISPATCHER THREAD CREATED\n");
-
-    //thread for reading from sensor pipe
-    if(pthread_create(&threads[1], NULL, (void *)SensorReader, NULL) != 0){
-        errorlog("ERROR CREATING SENSOR READER THREAD\n");
-        clean();
-        exit(1);
-    }
-    writelog("SENSOR READER THREAD CREATED\n");
-
-    //thread for reading from console pipe
-    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, NULL) != 0){
-        errorlog("ERROR CREATING CONSOLE READER THREAD\n");
-        clean();
-        exit(1);
-    }
-    writelog("CONSOLE READER THREAD CREATED\n");
-
-    //paizao = getpid();
-    signal(SIGINT, handle_sigint_homeiot);
-
-    //initialize alerts watcher
-    alertswatcher_pid = fork();
-    if(alertswatcher_pid == 0){
-        alertswatcher();
-    }
-    else if(alertswatcher_pid > 0){
-        writelog("ALERTS WATCHER PROCESS CREATED\n");
-    }
-    else if (alertswatcher_pid < 0){
-        errorlog("ERROR CREATING ALERTS WATCHER PROCESS\n");
-        clean();
-    }
 
     // Inicializa pipes para workers
     int workerPipes[c.n_workers][2];
@@ -328,21 +297,71 @@ int main(int argc, char *argv[]){
         else if (pid_worker < 0) {
             errorlog("ERROR CREATING WORKER PROCESS(ES)\n");
             for (int j = 0; j < i; j++){
-                kill(workers[j].pid, SIGKILL);
+                kill(shm->workers[j].pid, SIGKILL);
             }
             clean();
             exit(1);
         }
     }
-    for(int i = 0; i < c.n_workers; i++){
-        wait(NULL);
+
+    //initialize alerts watcher
+    alertswatcher_pid = fork();
+    if(alertswatcher_pid == 0){
+        alertswatcher();
     }
+    else if(alertswatcher_pid > 0){
+        writelog("ALERTS WATCHER PROCESS CREATED\n");
+    }
+    else if (alertswatcher_pid < 0){
+        errorlog("ERROR CREATING ALERTS WATCHER PROCESS\n");
+        clean();
+    }
+
+    //initialize threads
+    //dispatcher, sensor reader, console reader
+    threads = malloc(3*sizeof(pthread_t));
+    //thread for dispatcher
+    // Dispatcher(q, workers, fd_worker);
+    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, NULL) != 0){
+        errorlog("ERROR CREATING DISPATCHER THREAD\n");
+        clean();
+        exit(1);
+    }
+    writelog("DISPATCHER THREAD CREATED\n");
+
+    //thread for reading from sensor pipe
+    if(pthread_create(&threads[1], NULL, (void *)SensorReader, NULL) != 0){
+        errorlog("ERROR CREATING SENSOR READER THREAD\n");
+        clean();
+        exit(1);
+    }
+    writelog("SENSOR READER THREAD CREATED\n");
+
+    //thread for reading from console pipe
+    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, NULL) != 0){
+        errorlog("ERROR CREATING CONSOLE READER THREAD\n");
+        clean();
+        exit(1);
+    }
+    writelog("CONSOLE READER THREAD CREATED\n");
+
+    //paizao = getpid();
+    //install sigaction with sing
+    struct sigaction sa;
+    sa.sa_handler = handle_sigint_homeiot;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = 0;
+    sigaction(SIGINT, &sa, NULL);
+    
     for(int i = 0; i < 3; i++){
         pthread_join(threads[i], NULL);
     }
     waitpid(alertswatcher_pid, NULL, 0);
     //paizao = getpid();
     //teste
+    for(int i = 0; i < c.n_workers; i++){
+        wait(NULL);
+    }
 
     return 0;
 }
