@@ -112,6 +112,7 @@ int main(int argc, char *argv[]){
     msg_console.mtype = atoi(argv[1]);
 
     //cria a thread que vai receber as mensagens
+    thread_flag = 0;
     pthread_create(&thread_message, NULL, (void *) message_reciever, NULL);
 
 
@@ -126,103 +127,151 @@ int main(int argc, char *argv[]){
     printf("                        remove_alert [id] - remove uma alerta\n");
     printf("                              list_alerts - lista os alertas\n\n");
     char *option = malloc(sizeof(char) * 20);
-
+    char *command = malloc(sizeof(char) * 40);
     //o id de um alerto é um código alfanuméiro com um tamanho mínimo de 3 caracteres e máximo de 32 caracteres
     //os campos min e max são números inteiros e correspondem ao intervalo de valores aceitável para a chave
     char *id = malloc(sizeof(char) * 33);
     char *key = malloc(sizeof(char) * 33);
     int min = 0, max = 1;
-    char *info = malloc(sizeof(char) * 50);
-    
-    thread_flag = 0;
+    char info[100];
     ///enquanto o pipe não for fechado
-    while(fd != -1){
+    while(1){
         printf("> ");
-        scanf("%s", option);
+        argumentos = 0;
+        fgets(command, 40, stdin);
+        command[strcspn(command, "\n")] = '\0';
+        option = strtok(command, " ");
+        
 
         if (strcmp(option, "stats") == 0){
+            while (option != NULL)
+            {
+                option = strtok(NULL, " ");
+                argumentos++;
+            }
+            if (argumentos != 1){
+                printf("INVALID NUMBER OF ARGUMENTS FOR STATS\n");
+                continue;
+            }
             printf("USER CONSOLE STATS REQUEST\n");
-            
             //formata a mensagem
             sprintf(info, "USER_CONSOLE#%d#STATS", id_console);
             write(fd, info, sizeof(info));
+            printf("KEY  LAST   MIN   MAX   AVG   COUNT\n");
         }
 
         else if (strcmp(option, "exit") == 0){
+            while (option != NULL)
+            {
+                option = strtok(NULL, " ");
+                argumentos++;
+            }
+            if (argumentos != 1){
+                printf("INVALID NUMBER OF ARGUMENTS FOR EXIT\n");
+                continue;
+            }
             printf("USER CONSOLE EXIT REQUEST\n");
             thread_flag = 1;
             break;
         }
 
         else if (strcmp(option, "reset") == 0){
-            printf("OK\n");
+            while (option != NULL)
+            {
+                option = strtok(NULL, " ");
+                argumentos++;
+            }
+            if (argumentos != 1){
+                printf("INVALID NUMBER OF ARGUMENTS FOR RESET\n");
+                continue;
+            }
             sprintf(info, "USER_CONSOLE#%d#RESET", id_console);
             write(fd, info, sizeof(info));
         }
 
         else if (strcmp(option, "sensors") == 0){
+            while (option != NULL)
+            {
+                option = strtok(NULL, " ");
+                argumentos++;
+            }
+            if (argumentos != 1){
+                printf("INVALID NUMBER OF ARGUMENTS FOR SENSORS\n");
+                continue;
+            }
             printf("USER CONSOLE SENSORS REQUEST\n");
+            printf("ID\n");
             sprintf(info, "USER_CONSOLE#%d#SENSORS", id_console);
             write(fd, info, sizeof(info));
         }
 
         else if (strcmp(option, "add_alert") == 0){
-            printf("USER CONSOLE ADD ALERT REQUEST\n");
             // adiciona uma nova regra de alerta ao sistema
             // verifica o número de argumentos
-            if (argc != 5) {
-                printf("INVALID NUMBER OF ARGUMENTS\n");
+            //add_alert [id] [chave] [minimo] [maximo]
+            while (option != NULL){
+                option = strtok(NULL, " ");
+                if (option != NULL){
+                    if (argumentos == 0){
+                        strcpy(id, option);
+                    }
+                    else if (argumentos == 1){
+                        strcpy(key, option);
+                    }
+                    else if (argumentos == 2){
+                        min = atoi(option);
+                    }
+                    else if (argumentos == 3){
+                        max = atoi(option);
+                    }
+                }
+                argumentos++;
+            }
+            if (argumentos != 5){
+                printf("INVALID NUMBER OF ARGUMENTS FOR ADD ALERT\n");
                 printf("USAGE: add_alert [id] [chave] [minimo] [maximo]\n");
-                //limpa o buffer
-                while ((getchar()) != '\n');
                 continue;
             }
-            else {
-                // envia a mensagem para o dispatcher
-                // o dispatcher envia a mensagem para o sensor reader
-                // o sensor reader envia a mensagem para o console reader
-                // o console reader envia a mensagem para o user console
-                // o user console adiciona a regra de alerta
-                scanf("%s",id);
-                if (strlen(id) < 3 || strlen(id) > 32){
-                    printf("INVALID ID\n");
-                    //limpa o buffer
-                    while ((getchar()) != '\n');
-                    continue;
-                }
-                scanf("%s",key);
-                scanf("%d",&min);
-                scanf("%d",&max);
-                if(min > max){
-                    printf("INVALID MIN AND MAX\n");
-                    //limpa o buffer
-                    while ((getchar()) != '\n');
-                    continue;
-                }
-                sprintf(info, "USER_CONSOLE#%d#ADD_ALERT#%s#%s#%d#%d", id_console, id, key, min, max);
-                write(fd, info, sizeof(info));
-            }
+            printf("USER CONSOLE ADD ALERT REQUEST\n");
+            sprintf(info, "USER_CONSOLE#%d#ADD_ALERT#%s#%s#%d#%d", id_console, id, key, min, max);
+            write(fd, info, sizeof(info));
+        
         }
 
         else if (strcmp(option, "remove_alert") == 0){
             printf("USER CONSOLE REMOVE ALERT REQUEST\n");
             //remove uma regra de alerta do sistema
             //verifica o número de argumentos
-            if (argc != 3) {
-                printf("INVALID NUMBER OF ARGUMENTS\n");
-                //limpa o buffer
-                while ((getchar()) != '\n');
+            //remove_alert [id]
+            while (option != NULL){
+                option = strtok(NULL, " ");
+                if (option != NULL){
+                    if (argumentos == 0){
+                        strcpy(id, option);
+                    }
+                }
+                 argumentos++;
+            }
+            if (argumentos != 2){
+                printf("INVALID NUMBER OF ARGUMENTS FOR REMOVE ALERT\n");
+                printf("USAGE: remove_alert [id]\n");
                 continue;
             }
-            else {
-                scanf("%s",id);
-                sprintf(info, "USER_CONSOLE#%d#REMOVE_ALERT#%s", id_console, id);
-                write(fd, info, sizeof(info));
-                //recebe a mensagem da message queue referente à user console
-            }
+            sprintf(info, "USER_CONSOLE#%d#REMOVE_ALERT#%s", id_console, id);
+            write(fd, info, sizeof(info));
+            //recebe a mensagem da message queue referente à user console
         }
 
         else if (strcmp(option, "list_alerts") == 0){
+            while (option != NULL)
+            {
+                option = strtok(NULL, " ");
+                argumentos++;
+            }
+            if (argumentos != 1){
+                printf("INVALID NUMBER OF ARGUMENTS FOR LIST_ALERTS\n");
+                continue;
+            }
             printf("USER CONSOLE LIST ALERTS REQUEST\n");
             sprintf(info, "USER_CONSOLE#%d#LIST_ALERTS", id_console);
             write(fd, info, sizeof(info));
@@ -252,7 +301,9 @@ void message_reciever(){
             printf("ERROR RECEIVING MESSAGE\n");
             exit(1);
         }
-        printf("%s\n", msg_console.mtext);
+        printf("%s\n\n", msg_console.mtext);
+        printf(">");
     }
     pthread_exit(NULL);
+    exit(0);
 }

@@ -125,13 +125,31 @@ int main(int argc, char *argv[]){
         clean();
         exit(1);
     }
+    //initializes shm cond alert attribute
+    //pthread_cond_t shm_cond_alert;
+    //pthread_condattr_t shm_cond_alert_attr;
+    if(pthread_condattr_init(&shm->shm_cond_alert_attr) != 0){
+        printf("ERROR INITIALIZING SHARED MEMORY COND ALERT ATTRIBUTE\n");
+        clean();
+        exit(1);
+    }
+    if(pthread_condattr_setpshared(&shm->shm_cond_alert_attr, PTHREAD_PROCESS_SHARED) != 0){
+        printf("ERROR SETTING SHARED MEMORY COND ALERT ATTRIBUTE\n");
+        clean();
+        exit(1);
+    }
+    if(pthread_cond_init(&shm->shm_cond_alert, &shm->shm_cond_alert_attr) != 0){
+        errorlog("ERROR INITIALIZING SHARED MEMORY COND ALERT \n");
+        clean();
+        exit(1);
+    }
     
 
     //initializes shared memory
     shm->n_sensors = 0;
     shm->n_alerts = 0;
     shm->n_keys = 0;
-    shm->n_workers = 0;
+    shm->n_workers = c.n_workers;//workers disponiveis
     shm->alerts = (alert_struct*) (shm + 1);
     shm->sensors = (sensor_value*) (shm->alerts + c.max_sensors);
     shm->sensor_ids = (char**) (shm->sensors + c.max_sensors);
@@ -164,29 +182,6 @@ int main(int argc, char *argv[]){
         exit(1);
     }
     writelog("MESSAGE QUEUE CREATED\n");
-
-    //creates sensor semaphore
-    sem_t *sensor_sem = sem_open("SENSOR_SEM", O_CREAT, 0777, c.max_sensors);
-    if (sensor_sem == SEM_FAILED){
-        errorlog("ERROR CREATING SENSOR_SEM\n");
-        clean();
-        exit(1);
-    }
-    writelog("SENSOR_SEM CREATED\n");
-
-    if(sem_init(&shm->alert_sem, 1, 1) == -1){
-        errorlog("ERROR INITIALIZING SHARED MEMORY MUTEX\n");
-        clean();
-        exit(1);
-    }
-
-    //initialize semaphore
-    if (sem_init(&semaphore, 1, 1) == -1){
-        errorlog("ERROR INITIALIZING SEMAPHORE\n");
-        clean();
-        exit(1);
-    }
-    writelog("SEMAPHORE INITIALIZED\n");
 
     //initialize sensor pipe
     if (mkfifo("SENSOR_PIPE", 0777) == -1){
@@ -257,14 +252,24 @@ int main(int argc, char *argv[]){
     }
 
 
-    //initialize queue
-    q.array = malloc(c.queue_size * sizeof(char*));
-    for(int i = 0; i < c.queue_size; i++){
-        q.array[i] = malloc(100 * sizeof(char));
-        strcpy(q.array[i], "-1");
-    }
+    //initialize queue q
+    //o tamanho da queue é c.queue_size
+    //todos os elementos da queue sao uma string "-1"
+    //a q.size é c.queue_size
+    //a q.count é 0
+
     q.size = c.queue_size;
     q.count = 0;
+    q.array = (char**) malloc(sizeof(char*) * c.queue_size);
+
+    if (q.array != NULL) {
+        for (int i = 0; i < c.queue_size; i++) {
+            q.array[i] = (char*) malloc(sizeof(char) * 100);
+            if (q.array[i] != NULL) {
+                strncpy(q.array[i], "-1", 100);
+            }
+        }
+    }
 
     // Inicializa pipes para workers
     int workerPipes[c.n_workers][2];
@@ -288,7 +293,7 @@ int main(int argc, char *argv[]){
         if(pid_worker == 0){
             //atribui o pid do worker ao worker
             shm->workers[i].pid = getpid();
-            worker(shm->workers[i]);
+            worker_func(&shm->workers[i]);
         }
         else if(pid_worker > 0){
             sprintf(str, "WORKER %d READY\n", i+1);

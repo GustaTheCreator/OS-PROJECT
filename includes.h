@@ -27,6 +27,7 @@
 
 #define MAX 32
 #define MIN 3
+#define BUFFER_SIZE 100
 
 sem_t semaphore;
 pthread_mutex_t mutex_log;
@@ -91,23 +92,18 @@ typedef struct shared_memory {
     int n_alerts;
     int n_sensors;
     int n_keys;
-    int n_workers;
+    int n_workers; //workers disponiveis
     alert_struct *alerts;
     sensor_value *sensors;
     char **sensor_ids;
-    worker_struct *workers;
-    sem_t alert_sem;
+    worker_struct *workers; 
+    pthread_cond_t shm_cond_alert;
+    pthread_condattr_t shm_cond_alert_attr;
     pthread_mutex_t shm_mutex;
     pthread_mutexattr_t shm_mutex_attr;
     pthread_mutex_t shm_mutex_worker;
     pthread_mutexattr_t shm_mutex_worker_attr;
 } shared_memory;
-
-typedef struct queue {
-    char **array;
-    int size;
-    int count;
-} queue;
 
 //structs for message queues
 typedef struct msgtext {
@@ -115,14 +111,20 @@ typedef struct msgtext {
     char mtext[100];
 } msgtext;
 
+typedef struct queue {
+    char **array;
+    int size;
+    int count;
+} queue;
+
 //global variables
 pthread_t *threads;
 pid_t alertswatcher_pid;
 pid_t paizao;
 config c;
 shared_memory *shm;
-queue q;
 FILE *log_file;
+queue q;
 int msgid;
 int available_workers;
 int shmid;
@@ -136,18 +138,17 @@ pid_t console_pid;
 key_t msgkey;
 msgtext msg_console;
 int thread_flag;
+int argumentos;
 
 
 void writelog(char *msg);
 void errorlog(char *msg);
 void handle_sigint_homeiot(int signum);
-void worker(worker_struct worker);
+void worker_func(worker_struct *worker);
 void alertswatcher();
 void ConsoleReader();
 void Dispatcher();
 void SensorReader();
-void deQueue(queue *q, char *string);
-void enQueue(queue *q, char *string);
 void clean();
 void handle_sigint_worker(int signum);
 void handle_sigint_alertswatcher(int signum);
