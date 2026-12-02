@@ -1,2 +1,10 @@
-# ignore the file literally named "exemplos.c"
-exemplos.c
+# build
+*.o
+home_iot
+sensor
+user_console
+
+# runtime
+log.txt
+SENSOR_PIPE
+CONSOLE_PIPE

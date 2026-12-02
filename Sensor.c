@@ -3,134 +3,103 @@
 
 #include "includes.h"
 
-volatile sig_atomic_t sigint_received_sensor = 0;
-int sigint = 0;
-int messages_sent = 0;
+static volatile sig_atomic_t stop = 0;
+static volatile sig_atomic_t report = 0;
+static int messages_sent = 0;
 
-void sigint_handler_sensor(int signum);
-void sigstp_handler_sensor(int signum);
-int fd;
-sensor_struct s;
+//signal handler para SIGINT : termina o sensor
+static void sigint_handler_sensor(int signum) {
+    (void) signum;
+    stop = 1;
+}
+
+//signal handler para SIGTSTP : apresenta o numero de mensagens enviadas
+static void sigstp_handler_sensor(int signum) {
+    (void) signum;
+    report = 1;
+}
+
+static void print_report(void) {
+    if (report) {
+        report = 0;
+        printf("\nMESSAGES SENT: %d\n", messages_sent);
+    }
+}
+
+static void invalid(const char *msg) {
+    printf("%s\n", msg);
+    exit(1);
+}
 
 //$ sensor {identificador do sensor} {intervalo entre envios em segundos(>=0)} {chave} {valor inteiro mínimo a ser enviado} {valor inteiro máximo a ser enviado}
 
 int main(int argc, char *argv[]) {
-    //verifica o número de argumentos
     if (argc != 6) {
         printf("INVALID NUMBER OF ARGUMENTS\n");
-        printf("Usage: ./sensor {id} {intervalo de envios} {key} {valor min} {valor max}\n");
-        exit(1);
+        invalid("USAGE: ./sensor {id} {intervalo de envios} {key} {valor min} {valor max}");
+    }
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    const char *id = argv[1];
+    const char *chave = argv[3];
+    int segundos, minimo, maximo;
+    if (!valid_name(id, false) || strcmp(id, "USER_CONSOLE") == 0) {
+        invalid("INVALID SENSOR");
+    }
+    if (!parse_int(argv[2], &segundos) || segundos < 0) {
+        invalid("INVALID INTERVAL");
+    }
+    if (!valid_name(chave, true)) {
+        invalid("INVALID KEY");
+    }
+    if (!parse_int(argv[4], &minimo) || !parse_int(argv[5], &maximo) || minimo >= maximo) {
+        invalid("INVALID MIN AND MAX VALUES");
     }
 
-    //Open SENSOR_PIPE for writing
-    // verifica se o pipe existe
-    if(access("SENSOR_PIPE", F_OK) == -1){
-        printf("SENSOR_PIPE DOES NOT EXIST\n");
-        exit(1);
-    }
-    fd = open("SENSOR_PIPE", O_WRONLY);
-    if(fd == -1){
-        printf("CANNOT OPEN SENSOR_PIPE FOR WRITING\n");
-        exit(1);
-    }
-    //decrementa o semaforo
-    //sem_wait(sensor_sem);
-    s.sensor_id = argv[1];
-    s.segundos = atoi(argv[2]);
-    s.chave = argv[3];
-    s.minimo = atoi(argv[4]);
-    s.max = atoi(argv[5]);
+    struct sigaction sa = {0};
+    sigemptyset(&sa.sa_mask);
+    sa.sa_handler = sigint_handler_sensor;
+    sigaction(SIGINT, &sa, NULL);
+    sa.sa_handler = sigstp_handler_sensor;
+    sa.sa_flags = SA_RESTART;
+    sigaction(SIGTSTP, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN); //a falha de escrita é tratada pelo valor de retorno
 
-    //verifica se o id e um valor inteiro superior a 0
-    if (strlen(s.sensor_id) < MIN || strlen(s.sensor_id) > MAX){
-        printf("INVALID SENSOR\n");
-        exit(1);
+    int fd = open("SENSOR_PIPE", O_WRONLY | O_NONBLOCK); //falha se o sistema não estiver a correr
+    if (fd == -1) {
+        invalid("CANNOT OPEN SENSOR_PIPE FOR WRITING");
     }
-
-    //compara o id a "USER_CONSOLE"
-    if (strcmp(s.sensor_id, "USER_CONSOLE") == 0){
-        printf("INVALID SENSOR - pensavas que me enganavas ehehe\n");
-        exit(1);
-    }
-
-    //verfifica se a chave tem um tamanho entre 3 e 32 caracteres
-    if (strlen(s.chave) < MIN || strlen(s.chave) > MAX){
-        printf("INVALID KEY\n");
-        exit(1);
-    }
-
-    //verifica se a chave tem apenas caracteres alfanumericos e _
-    char* validos = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
-    for (int i = 0; i < strlen(s.chave); i++){
-        if (strchr(validos, s.chave[i]) == NULL){
-            printf("INVALID KEY\n");
-            exit(1);
-        }
-    }
-
-    //o valor minimo tem de ser menor que o valor maximo
-    if (s.minimo >= s.max){
-        printf("INVALID MIN AND MAX VALUES\n");
-        exit(1);
-    }
-
-    //o intervalo entre envios tem de ser maior ou igual a 0
-    if (s.segundos < 0){
-        printf("INVALID INTERVAL\n");
-        exit(1);
-    }
+    fcntl(fd, F_SETFL, O_WRONLY);
 
     printf("SENSOR STARTING\n");
+    srand((unsigned) (time(NULL) ^ getpid()));
+    int status = 0;
 
-    //instala o signal handler para SIGINT
-    struct sigaction sb;
-    sb.sa_handler = sigint_handler_sensor;
-    sigemptyset(&sb.sa_mask);
-    sb.sa_flags = 0;
-    sigaction(SIGINT, &sb, NULL);
+    while (!stop) {
+        int valor = (int) (minimo + rand() % ((long long) maximo - minimo + 1));
+        char info[RECORD_SIZE] = {0};
+        snprintf(info, sizeof(info), "%s#%s#%d", id, chave, valor);
 
-
-    //instala o signal handler para SIGTSTP
-    struct sigaction sa;
-    sa.sa_handler = sigstp_handler_sensor;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;
-    sigaction(SIGTSTP, &sa, NULL);
-
-
-    //envia informaoes para o sensor reader
-    while(1){
-        //gera um numero random entre minimo e maximo
-        int valor = rand() % (s.max - s.minimo + 1) + s.minimo;
-
-        //formata a informacao a enviar em string "sensor_id#chave#valor"
-        char info[100];
-        sprintf(info, "%s#%s#%d", s.sensor_id, s.chave, valor);
-
-        printf("Value: %d\n", valor);
-
-        //envia a informacao para o sensor reader
-        if(write(fd, info, strlen(info)) == -1){
-            printf("ERROR WRITING TO SENSOR_PIPE\n");
-            exit(1);
+        if (write(fd, info, sizeof(info)) != (ssize_t) sizeof(info)) {
+            if (!stop) {
+                printf("ERROR WRITING TO SENSOR_PIPE\n");
+                status = 1;
+            }
+            break;
         }
-
+        printf("Value: %d\n", valor);
         messages_sent++;
-        sleep(s.segundos);
-    }
-    
-    exit(0);
-}
 
-//signal handler para SIGINT : termina o sensor
-void sigint_handler_sensor(int signo){
-    sigint_received_sensor = 1;
+        unsigned left = (unsigned) segundos;
+        do {
+            if (left > 0 && !stop) {
+                left = sleep(left);
+            }
+            print_report();
+        } while (left > 0 && !stop);
+    }
+
     printf("\nSENSOR STOPPING\n");
     close(fd);
-    exit(0);
-}
-
-//signal handler para SIGTSTP : apresenta o numero de mensagens enviadas
-void sigstp_handler_sensor(int signo){
-    printf("\nMESSAGES SENT: %d\n", messages_sent);
+    return status;
 }

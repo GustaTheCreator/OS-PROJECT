@@ -1,3 +1,0 @@
-atualizar as cenas a fechar nas funcoes na home_iot
-acabar os workers
-dar fix na user console

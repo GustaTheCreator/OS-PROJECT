@@ -7,366 +7,287 @@
 
 //$ home_iot {config_file}
 
-int main(int argc, char *argv[]){
+config c;
+shared_memory *shm;
+FILE *log_file;
+queue q;
+int msgid = -1;
+int fdConsole = -1;
+int fdSensor = -1;
 
-    //validates number of arguments
-    if (argc != 2) {
-        printf("INVALID NUMBER OF ARGUMENTS\n");
-        exit(1);
+static int shmid = -1;
+static pid_t alertswatcher_pid;
+
+//remove todos os recursos do sistema (aceita um arranque incompleto)
+static void clean(void) {
+    if (msgid != -1) {
+        msgctl(msgid, IPC_RMID, NULL);
     }
-    printf("HOME_IOT STARTING\n");
-
-    //creates mutex for log file
-     //initialize mutex attribute, shm
-    if(pthread_mutexattr_init(&attrmutex_log) != 0){
-        printf("ERROR INITIALIZING MUTEX ATTRIBUTE\n");
-        exit(1);
+    if (fdSensor != -1) {
+        close(fdSensor);
     }
-    if(pthread_mutexattr_setpshared(&attrmutex_log, PTHREAD_PROCESS_SHARED) != 0){
-        printf("ERROR SETTING MUTEX ATTRIBUTE\n");
-        pthread_mutexattr_destroy(&attrmutex_log);
-        exit(1);
+    if (fdConsole != -1) {
+        close(fdConsole);
     }
-    if(pthread_mutex_init(&mutex_log, &attrmutex_log) != 0){
-        errorlog("ERROR INITIALIZING MUTEX\n");
-        pthread_mutexattr_destroy(&attrmutex_log);
-        exit(1);
+    unlink("SENSOR_PIPE");
+    unlink("CONSOLE_PIPE");
+    free(q.console.item);
+    free(q.sensor.item);
+    if (shm != NULL) {
+        pthread_mutex_destroy(&shm->shm_mutex);
+        pthread_mutex_destroy(&shm->shm_mutex_worker);
+        pthread_mutex_destroy(&shm->mutex_log);
+        pthread_cond_destroy(&shm->shm_cond_alert);
+        sem_destroy(&shm->free_workers);
+        shmdt(shm);
+        shm = NULL;
     }
-
-    //opens log file
-    log_file = fopen("log.txt", "a");
-    if (log_file == NULL){
-        printf("ERROR OPENING LOG FILE\n");
-        pthread_mutexattr_destroy(&attrmutex_log);
-        pthread_mutex_destroy(&mutex_log);
-        exit(1);
+    if (shmid != -1) {
+        shmctl(shmid, IPC_RMID, NULL);
     }
-
-    writelog("----------------------------------------\n");
-    writelog("HOME_IOT SIMULATOR STARTING\n");
-
-    //open config file
-    FILE *configfile = fopen(argv[1], "r");
-    if (configfile == NULL){
-        errorlog("ERROR OPENING CONFIG FILE\n");
-        pthread_mutexattr_destroy(&attrmutex_log);
-        pthread_mutex_destroy(&mutex_log);
-        fclose(configfile);
-        exit(1);
-    }
-    writelog("CONFIG FILE OPENED\n");
-
-    //reads config file
-    fscanf(configfile, "%d", &c.queue_size);
-    fscanf(configfile, "%d", &c.n_workers);
-    fscanf(configfile, "%d", &c.max_keys);
-    fscanf(configfile, "%d", &c.max_sensors);
-    fscanf(configfile, "%d", &c.max_alerts);
-
-    //validates config file
-    if (c.queue_size < 1 || c.n_workers < 1 || c.max_keys < 1 || c.max_sensors < 1 || c.max_alerts < 0){
-        errorlog("INVALID CONFIG FILE\n");
-        fclose(configfile);
-        pthread_mutexattr_destroy(&attrmutex_log);
-        pthread_mutex_destroy(&mutex_log);
+    if (log_file != NULL) {
         fclose(log_file);
-        exit(1);
     }
-    writelog("CONFIG FILE READ\n");
+}
 
-    //close config file
+//erro no arranque: termina os processos já criados e limpa
+static void fail(const char *msg) {
+    errorlog(msg);
+    if (shm != NULL) {
+        for (int i = 0; i < c.n_workers; i++) {
+            if (shm->workers[i].pid > 0) {
+                kill(shm->workers[i].pid, SIGKILL);
+            }
+        }
+    }
+    if (alertswatcher_pid > 0) {
+        kill(alertswatcher_pid, SIGKILL);
+    }
+    while (wait(NULL) > 0);
+    clean();
+    exit(1);
+}
+
+static void read_config(const char *path) {
+    FILE *configfile = fopen(path, "r");
+    if (configfile == NULL) {
+        fail("ERROR OPENING CONFIG FILE");
+    }
+    int n = fscanf(configfile, "%d %d %d %d %d", &c.queue_size, &c.n_workers,
+                   &c.max_keys, &c.max_sensors, &c.max_alerts);
     fclose(configfile);
+    if (n != 5 || c.queue_size < 1 || c.n_workers < 1 || c.max_keys < 1 ||
+        c.max_sensors < 1 || c.max_alerts < 0) {
+        fail("INVALID CONFIG FILE");
+    }
+    writelog("CONFIG FILE READ");
+}
 
-    //creates shared memory
-    int size = sizeof(shared_memory) + c.max_sensors*sizeof(sensor_struct) + c.max_alerts*sizeof(alert_struct) + c.n_workers*sizeof(worker_struct) + c.max_sensors*sizeof(char*);
-    int shmid = shmget(IPC_PRIVATE, size, IPC_CREAT | 0777);
-    if (shmid == -1){
-        errorlog("ERROR CREATING SHARED MEMORY\n");
-        clean();
-        exit(1);
+static void create_shared_memory(void) {
+    size_t size = sizeof(shared_memory)
+                + c.max_keys * sizeof(sensor_value)
+                + c.max_alerts * sizeof(alert_struct)
+                + c.n_workers * sizeof(worker_struct)
+                + (size_t) c.max_sensors * NAME_SIZE;
+    shmid = shmget(IPC_PRIVATE, size, IPC_CREAT | 0600);
+    if (shmid == -1) {
+        fail("ERROR CREATING SHARED MEMORY");
     }
-    if((shm = (shared_memory*) shmat(shmid, NULL, 0)) == (void *) -1){
-        errorlog("ERROR ATTACHING SHARED MEMORY\n");
-        clean();
-        exit(1);
+    shared_memory *mem = shmat(shmid, NULL, 0);
+    if (mem == (void *) -1) {
+        fail("ERROR ATTACHING SHARED MEMORY");
     }
-    writelog("SHARED MEMORY CREATED\n");
+    memset(mem, 0, size);
+    //ordem por alinhamento: keys (double), alertas, workers (int), ids (char)
+    mem->keys = (sensor_value *) (mem + 1);
+    mem->alerts = (alert_struct *) (mem->keys + c.max_keys);
+    mem->workers = (worker_struct *) (mem->alerts + c.max_alerts);
+    mem->sensor_ids = (char (*)[NAME_SIZE]) (mem->workers + c.n_workers);
 
-    //initialize shm mutex attribute
-    if(pthread_mutexattr_init(&shm->shm_mutex_attr) != 0){
-        printf("ERROR INITIALIZING SHARED MEMORY MUTEX ATTRIBUTE\n");
-        clean();
-        exit(1);
+    pthread_mutexattr_t mattr;
+    pthread_condattr_t cattr;
+    if (pthread_mutexattr_init(&mattr) != 0 ||
+        pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED) != 0 ||
+        pthread_mutex_init(&mem->mutex_log, &mattr) != 0 ||
+        pthread_mutex_init(&mem->shm_mutex, &mattr) != 0 ||
+        pthread_mutex_init(&mem->shm_mutex_worker, &mattr) != 0 ||
+        pthread_condattr_init(&cattr) != 0 ||
+        pthread_condattr_setpshared(&cattr, PTHREAD_PROCESS_SHARED) != 0 ||
+        pthread_cond_init(&mem->shm_cond_alert, &cattr) != 0 ||
+        sem_init(&mem->free_workers, 1, c.n_workers) != 0) {
+        shmdt(mem);
+        fail("ERROR INITIALIZING SHARED MEMORY SYNCHRONIZATION");
     }
-    if(pthread_mutexattr_setpshared(&shm->shm_mutex_attr, PTHREAD_PROCESS_SHARED) != 0){
-        printf("ERROR SETTING SHARED MEMORY MUTEX ATTRIBUTE\n");
-        clean();
-        exit(1);
-    }
-    if(pthread_mutex_init(&shm->shm_mutex, &shm->shm_mutex_attr) != 0){
-        errorlog("ERROR INITIALIZING SHARED MEMORY MUTEX\n");
-        clean();
-        exit(1);
-    }
+    pthread_mutexattr_destroy(&mattr);
+    pthread_condattr_destroy(&cattr);
+    shm = mem;
+    writelog("SHARED MEMORY CREATED");
+}
 
-    //initializes shm mutex worker attribute
-    if(pthread_mutexattr_init(&shm->shm_mutex_worker_attr) != 0){
-        printf("ERROR INITIALIZING SHARED MEMORY MUTEX WORKER ATTRIBUTE\n");
-        clean();
-        exit(1);
+static void create_message_queue(void) {
+    key_t key = ftok(MSG_KEY_PATH, MSG_KEY_ID);
+    msgid = msgget(key, IPC_CREAT | IPC_EXCL | 0600);
+    if (msgid == -1 && errno == EEXIST) {
+        //fila deixada por uma execução anterior
+        msgctl(msgget(key, 0), IPC_RMID, NULL);
+        msgid = msgget(key, IPC_CREAT | IPC_EXCL | 0600);
     }
-    if(pthread_mutexattr_setpshared(&shm->shm_mutex_worker_attr, PTHREAD_PROCESS_SHARED) != 0){
-        printf("ERROR SETTING SHARED MEMORY MUTEX WORKER ATTRIBUTE\n");
-        clean();
-        exit(1);
+    if (msgid == -1) {
+        fail("ERROR CREATING MESSAGE QUEUE");
     }
-    if(pthread_mutex_init(&shm->shm_mutex_worker, &shm->shm_mutex_worker_attr) != 0){
-        errorlog("ERROR INITIALIZING SHARED MEMORY MUTEX WORKER \n");
-        clean();
-        exit(1);
-    }
-    //initializes shm cond alert attribute
-    //pthread_cond_t shm_cond_alert;
-    //pthread_condattr_t shm_cond_alert_attr;
-    if(pthread_condattr_init(&shm->shm_cond_alert_attr) != 0){
-        printf("ERROR INITIALIZING SHARED MEMORY COND ALERT ATTRIBUTE\n");
-        clean();
-        exit(1);
-    }
-    if(pthread_condattr_setpshared(&shm->shm_cond_alert_attr, PTHREAD_PROCESS_SHARED) != 0){
-        printf("ERROR SETTING SHARED MEMORY COND ALERT ATTRIBUTE\n");
-        clean();
-        exit(1);
-    }
-    if(pthread_cond_init(&shm->shm_cond_alert, &shm->shm_cond_alert_attr) != 0){
-        errorlog("ERROR INITIALIZING SHARED MEMORY COND ALERT \n");
-        clean();
-        exit(1);
-    }
-    
+    writelog("MESSAGE QUEUE CREATED");
+}
 
-    //initializes shared memory
-    shm->n_sensors = 0;
-    shm->n_alerts = 0;
-    shm->n_keys = 0;
-    shm->n_workers = c.n_workers;//workers disponiveis
-    shm->alerts = (alert_struct*) (shm + 1);
-    shm->sensors = (sensor_value*) (shm->alerts + c.max_sensors);
-    shm->sensor_ids = (char**) (shm->sensors + c.max_sensors);
-    shm->workers =  (worker_struct*) (shm->sensors + c.n_workers);
-    //inicialia os alertas, sensores, sensor_ids
-    for (int i = 0; i < c.max_alerts; i++){
-        shm->alerts[i].alert_id = "-1";
-        shm->alerts[i].chave = "-1";
+//O_RDWR: o read bloqueia (em vez de devolver EOF) quando não há escritores
+static int create_pipe(const char *name) {
+    if (mkfifo(name, 0600) == -1 && errno != EEXIST) {
+        fail("COULD NOT CREATE NAMED PIPE");
     }
-    for (int i = 0; i < c.max_sensors; i++){
-        shm->sensors[i].chave = "-1";
-        shm->sensor_ids[i] = "-1";
+    int fd = open(name, O_RDWR);
+    if (fd == -1) {
+        fail("ERROR OPENING NAMED PIPE");
     }
-    for(int i = 0; i < c.max_sensors; i++){
-        shm->sensors[i].chave = "-1";
-    }
+    writelog("%s CREATED", name);
+    return fd;
+}
 
-
-
-    writelog("SHARED MEMORY INITIALIZED\n");
-
-    msgkey = ftok("/tmp", 'a');
-
-    //creates message queue
-    msgid = msgget(msgkey, IPC_CREAT | 0777);
-    
-    if (msgid  == -1){
-        errorlog("ERROR CREATING MESSAGE QUEUE\n");
-        clean();
-        exit(1);
-    }
-    writelog("MESSAGE QUEUE CREATED\n");
-
-    //initialize sensor pipe
-    if (mkfifo("SENSOR_PIPE", 0777) == -1){
-        if (errno != EEXIST){
-            errorlog("COULD NOT CREATE SENSOR_PIPE\n");
-            clean();
-            exit(1);
-        }
-    }
-    writelog("SENSOR_PIPE CREATED\n");
-
-    //initialize console pipe
-    if (mkfifo("CONSOLE_PIPE", 0777) == -1){
-        if (errno != EEXIST){
-            errorlog("COULD NOT CREATE CONSOLE_PIPE\n");
-            clean();
-            exit(1);
-        }
-    }
-    writelog("CONSOLE_PIPE CREATED\n");
-
-    //initialize queue mutex
-    if(pthread_mutex_init(&queueMutex, NULL) != 0){
-        errorlog("ERROR INITIALIZING MUTEX\n");
-        clean();
-        exit(1);
-    }
-
-    //initialize queue mutex worker
-    if(pthread_mutex_init(&queueMutexWorker, NULL) != 0){
-        errorlog("ERROR INITIALIZING MUTEX\n");
-        clean();
-        exit(1);
-    }
-
-    //initialize condition attribute
-    if(pthread_condattr_init(&attrWorkerAvailable) != 0){
-        errorlog("ERROR INITIALIZING CONDITION ATTRIBUTE\n");
-        clean();
-        exit(1);
-    }
-
-    if (pthread_condattr_setpshared(&attrWorkerAvailable, PTHREAD_PROCESS_SHARED) != 0){
-        errorlog("ERROR SETTING CONDITION ATTRIBUTE\n");
-        clean();
-        exit(1);
-    }
-
-    //initialize worker available condition variable
-    if(pthread_cond_init(&workeravailable, &attrWorkerAvailable) != 0){
-        errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
-        clean();
-        exit(1);
-    }
-
-    //initialize queue not full condition variable
-    if(pthread_cond_init(&queueNotFull, NULL) != 0){
-        errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
-        clean();
-        exit(1);
-    }
-
-    //initialize queue not empty condition variable
-    if(pthread_cond_init(&queueNotEmpty, NULL) != 0){
-        errorlog("ERROR INITIALIZING CONDITION VARIABLE\n");
-        clean();
-        exit(1);
-    }
-
-
-    //initialize queue q
-    //o tamanho da queue é c.queue_size
-    //todos os elementos da queue sao uma string "-1"
-    //a q.size é c.queue_size
-    //a q.count é 0
-
+static void create_queue(void) {
     q.size = c.queue_size;
-    q.count = 0;
-    q.array = (char**) malloc(sizeof(char*) * c.queue_size);
+    q.console.item = calloc(q.size, RECORD_SIZE);
+    q.sensor.item = calloc(q.size, RECORD_SIZE);
+    if (q.console.item == NULL || q.sensor.item == NULL ||
+        pthread_mutex_init(&q.mutex, NULL) != 0 ||
+        pthread_cond_init(&q.not_empty, NULL) != 0 ||
+        pthread_cond_init(&q.not_full, NULL) != 0) {
+        fail("ERROR CREATING INTERNAL QUEUE");
+    }
+}
 
-    if (q.array != NULL) {
-        for (int i = 0; i < c.queue_size; i++) {
-            q.array[i] = (char*) malloc(sizeof(char) * 100);
-            if (q.array[i] != NULL) {
-                strncpy(q.array[i], "-1", 100);
+static void create_processes(void) {
+    for (int i = 0; i < c.n_workers; i++) {
+        int fds[2];
+        if (pipe(fds) == -1) {
+            fail("ERROR CREATING WORKER PIPE");
+        }
+        worker_struct *w = &shm->workers[i];
+        w->id = i + 1;
+        w->readfd = fds[0];
+        w->writefd = fds[1];
+        pid_t pid = fork();
+        if (pid == 0) {
+            //sem as pontas de escrita dos pipes, o EOF chega ao fechar no pai
+            for (int j = 0; j <= i; j++) {
+                close(shm->workers[j].writefd);
             }
+            worker_func(w);
+            _exit(0);
         }
+        if (pid < 0) {
+            fail("ERROR CREATING WORKER PROCESS");
+        }
+        w->pid = pid;
+        close(w->readfd);
     }
 
-    // Inicializa pipes para workers
-    int workerPipes[c.n_workers][2];
-    for (int i = 0; i < c.n_workers; i++){
-        if (pipe(workerPipes[i]) == -1) {
-            errorlog("ERROR CREATING WORKER PIPE\n");
-            clean();
-            exit(1);
-        }
-        shm->workers[i].id = i+1;
-        shm->workers[i].writefd = workerPipes[i][1]; //write end of pipe
-        shm->workers[i].readfd = workerPipes[i][0]; //read end of pipe
-        shm->workers[i].status = 0; //0 = not working, 1 = working
-    }
-    writelog("WORKER PIPES CREATED\n");
-
-    //initialize workers
-    char str[100];
-    for (int i = 0; i < c.n_workers; i++){
-        pid_t pid_worker = fork();
-        if(pid_worker == 0){
-            //atribui o pid do worker ao worker
-            shm->workers[i].pid = getpid();
-            worker_func(&shm->workers[i]);
-        }
-        else if(pid_worker > 0){
-            sprintf(str, "WORKER %d READY\n", i+1);
-            writelog(str);
-        }
-        else if (pid_worker < 0) {
-            errorlog("ERROR CREATING WORKER PROCESS(ES)\n");
-            for (int j = 0; j < i; j++){
-                kill(shm->workers[j].pid, SIGKILL);
-            }
-            clean();
-            exit(1);
-        }
-    }
-
-    //initialize alerts watcher
     alertswatcher_pid = fork();
-    if(alertswatcher_pid == 0){
+    if (alertswatcher_pid == 0) {
+        for (int j = 0; j < c.n_workers; j++) {
+            close(shm->workers[j].writefd);
+        }
         alertswatcher();
+        _exit(0);
     }
-    else if(alertswatcher_pid > 0){
-        writelog("ALERTS WATCHER PROCESS CREATED\n");
+    if (alertswatcher_pid < 0) {
+        fail("ERROR CREATING ALERTS WATCHER PROCESS");
     }
-    else if (alertswatcher_pid < 0){
-        errorlog("ERROR CREATING ALERTS WATCHER PROCESS\n");
-        clean();
-    }
+    writelog("PROCESS ALERTS_WATCHER CREATED");
+}
 
-    //initialize threads
-    //dispatcher, sensor reader, console reader
-    threads = malloc(3*sizeof(pthread_t));
-    //thread for dispatcher
-    // Dispatcher(q, workers, fd_worker);
-    if(pthread_create(&threads[0], NULL, (void *)Dispatcher, NULL) != 0){
-        errorlog("ERROR CREATING DISPATCHER THREAD\n");
-        clean();
-        exit(1);
+static void log_pending(ring *r) {
+    for (int i = 0; i < r->count; i++) {
+        writelog("TASK NOT EXECUTED => %s", r->item[(r->head + i) % q.size]);
     }
-    writelog("DISPATCHER THREAD CREATED\n");
+}
 
-    //thread for reading from sensor pipe
-    if(pthread_create(&threads[1], NULL, (void *)SensorReader, NULL) != 0){
-        errorlog("ERROR CREATING SENSOR READER THREAD\n");
-        clean();
-        exit(1);
+//termina o sistema de forma controlada
+static void shutdown_system(pthread_t *threads) {
+    writelog("HOME_IOT SIMULATOR WAITING FOR LAST TASKS TO FINISH");
+    for (int i = 0; i < 3; i++) {
+        pthread_cancel(threads[i]);
     }
-    writelog("SENSOR READER THREAD CREATED\n");
-
-    //thread for reading from console pipe
-    if(pthread_create(&threads[2], NULL, (void *)ConsoleReader, NULL) != 0){
-        errorlog("ERROR CREATING CONSOLE READER THREAD\n");
-        clean();
-        exit(1);
-    }
-    writelog("CONSOLE READER THREAD CREATED\n");
-
-    //paizao = getpid();
-    //install sigaction with sing
-    struct sigaction sa;
-    sa.sa_handler = handle_sigint_homeiot;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = 0;
-    sigaction(SIGINT, &sa, NULL);
-    
-    for(int i = 0; i < 3; i++){
+    for (int i = 0; i < 3; i++) {
         pthread_join(threads[i], NULL);
     }
+    //cada worker acaba a tarefa atual, recebe EOF e sai
+    for (int i = 0; i < c.n_workers; i++) {
+        close(shm->workers[i].writefd);
+    }
+    for (int i = 0; i < c.n_workers; i++) {
+        waitpid(shm->workers[i].pid, NULL, 0);
+    }
+    log_pending(&q.console);
+    log_pending(&q.sensor);
+
+    pthread_mutex_lock(&shm->shm_mutex);
+    shm->closing = 1;
+    pthread_cond_signal(&shm->shm_cond_alert);
+    pthread_mutex_unlock(&shm->shm_mutex);
     waitpid(alertswatcher_pid, NULL, 0);
-    //paizao = getpid();
-    //teste
-    for(int i = 0; i < c.n_workers; i++){
-        wait(NULL);
+
+    writelog("HOME_IOT SIMULATOR CLOSING");
+    clean();
+}
+
+int main(int argc, char *argv[]) {
+    if (argc != 2) {
+        printf("INVALID NUMBER OF ARGUMENTS\n");
+        printf("USAGE: ./home_iot {config_file}\n");
+        exit(1);
     }
 
+    log_file = fopen("log.txt", "a");
+    if (log_file == NULL) {
+        printf("ERROR OPENING LOG FILE\n");
+        exit(1);
+    }
+
+    //SIGINT e SIGTSTP bloqueados em todos os processos e threads;
+    //só a thread principal os recebe, com sigwait
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGINT);
+    sigaddset(&set, SIGTSTP);
+    pthread_sigmask(SIG_BLOCK, &set, NULL);
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGQUIT, SIG_IGN);
+    signal(SIGUSR1, SIG_IGN);
+    signal(SIGUSR2, SIG_IGN);
+    signal(SIGPIPE, SIG_IGN);
+
+    writelog("HOME_IOT SIMULATOR STARTING");
+    read_config(argv[1]);
+    create_shared_memory();
+    create_message_queue();
+    fdSensor = create_pipe("SENSOR_PIPE");
+    fdConsole = create_pipe("CONSOLE_PIPE");
+    create_queue();
+    create_processes();
+
+    void *(*funcs[3])(void *) = {Dispatcher, SensorReader, ConsoleReader};
+    const char *names[3] = {"DISPATCHER", "SENSOR_READER", "CONSOLE_READER"};
+    pthread_t threads[3];
+    for (int i = 0; i < 3; i++) {
+        if (pthread_create(&threads[i], NULL, funcs[i], NULL) != 0) {
+            fail("ERROR CREATING THREAD");
+        }
+        writelog("THREAD %s CREATED", names[i]);
+    }
+
+    int sig;
+    while (sigwait(&set, &sig) == 0 && sig != SIGINT) {
+        writelog("SIGNAL SIGTSTP RECEIVED");
+    }
+    writelog("SIGNAL SIGINT RECEIVED");
+    shutdown_system(threads);
     return 0;
 }
