@@ -98,6 +98,30 @@ check "sensor limit enforced"    "grep -q 'MAX NUMBER OF SENSORS' log.txt"
 check "unrun tasks logged"       "grep -q 'TASK NOT EXECUTED' log.txt"
 check "flood sensors stop"       "! pgrep -x sensor"
 kill ${flood[@]} 2>/dev/null
+# alerts of a console that already exited must not silence the live ones
+rm -f log.txt
+printf '10
+2
+10
+10
+5
+' > "$out/config"
+./home_iot "$out/config" > /dev/null 2>&1 & manager=$!
+sleep 0.5
+echo "add_alert DEAD TEMP 0 1" | (cat; sleep 0.5) | ./user_console 3 > /dev/null 2>&1
+./sensor SENS1 0 TEMP 50 60 > /dev/null 2>&1 & s1=$!
+sleep 2
+kill -INT $s1; wait $s1; sleep 1
+mkfifo "$out/in4"
+./user_console 4 < "$out/in4" > "$out/c4" 2>&1 & c4=$!
+exec 5> "$out/in4"
+echo "add_alert LIVE TEMP 0 1" >&5; sleep 0.5
+./sensor SENS1 1 TEMP 50 60 > /dev/null 2>&1 & s1=$!
+sleep 2
+kill -INT $s1; wait $s1
+check "dead console does not block alerts" "grep -q 'ALERT LIVE (TEMP 0 TO 1) TRIGGERED' $out/c4"
+exec 5>&-; wait $c4
+kill -INT $manager; wait $manager
 check "no sanitizer reports"     "! grep -rqE 'runtime error|AddressSanitizer' $out log.txt"
 kill $c1 $c2 2>/dev/null
 [ $fail -eq 0 ] || { echo "--- logs in $out"; tail -n 30 "$out/c1" "$out/c2" log.txt; }

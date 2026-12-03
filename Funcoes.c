@@ -3,8 +3,8 @@
 
 #include "includes.h"
 
-//limite de mensagens na fila acima do qual os alertas são descartados,
-//para que consolas já fechadas não impeçam as respostas dos workers
+//acima deste número de mensagens na fila, um alerta novo substitui o mais antigo da
+//mesma consola, para que consolas já fechadas não encham a fila
 #define ALERT_BACKLOG 50
 
 void writelog(const char *fmt, ...) {
@@ -291,9 +291,14 @@ static void check_alerts(const sensor_value *k) {
         snprintf(alerta.mtext, sizeof(alerta.mtext), "ALERT %s (%s %d TO %d) TRIGGERED",
                  a->alert_id, a->chave, a->min, a->max);
         writelog("%s", alerta.mtext);
+        //ponytail: com a fila cheia descarta-se a mensagem mais antiga desta consola, o que
+        //limita consolas já fechadas; numa consola viva muito atrasada pode ser uma resposta.
         struct msqid_ds info;
-        if (msgctl(msgid, IPC_STAT, &info) == -1 || info.msg_qnum >= ALERT_BACKLOG ||
-            msgsnd(msgid, &alerta, sizeof(alerta.mtext), IPC_NOWAIT) == -1) {
+        if (msgctl(msgid, IPC_STAT, &info) == 0 && info.msg_qnum >= ALERT_BACKLOG) {
+            msgtext old;
+            msgrcv(msgid, &old, sizeof(old.mtext), a->console_id, IPC_NOWAIT);
+        }
+        if (msgsnd(msgid, &alerta, sizeof(alerta.mtext), IPC_NOWAIT) == -1) {
             writelog("ALERT %s NOT DELIVERED: MESSAGE QUEUE BUSY", a->alert_id);
         }
     }
