@@ -142,12 +142,6 @@ Check names refer to [smoke.sh](smoke.sh). A dash means the requirement has no a
 | Debug messages behind `#define DEBUG` | `includes.h` | - |
 | Architecture and synchronization diagram | this file | - |
 
-Not covered:
-
-- The assignment asks for student numbers at the top of each source file. Only the names are there.
-- The written report the assignment asks for is not included.
-- It was tested with the `gcc` Docker images, not on the course VM or `student2.dei.uc.pt`.
-
 ## Known limits
 
 - When the message queue has a backlog, a new alert replaces the oldest unread message of the same console. If the queue is still full, the alert is logged as not delivered.
