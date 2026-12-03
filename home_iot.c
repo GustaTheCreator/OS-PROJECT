@@ -38,6 +38,7 @@ static void clean(void) {
         pthread_mutex_destroy(&shm->shm_mutex_worker);
         pthread_mutex_destroy(&shm->mutex_log);
         pthread_cond_destroy(&shm->shm_cond_alert);
+        pthread_cond_destroy(&shm->shm_cond_checked);
         sem_destroy(&shm->free_workers);
         shmdt(shm);
         shm = NULL;
@@ -114,6 +115,7 @@ static void create_shared_memory(void) {
         pthread_condattr_init(&cattr) != 0 ||
         pthread_condattr_setpshared(&cattr, PTHREAD_PROCESS_SHARED) != 0 ||
         pthread_cond_init(&mem->shm_cond_alert, &cattr) != 0 ||
+        pthread_cond_init(&mem->shm_cond_checked, &cattr) != 0 ||
         sem_init(&mem->free_workers, 1, c.n_workers) != 0) {
         shmdt(mem);
         fail("ERROR INITIALIZING SHARED MEMORY SYNCHRONIZATION");
@@ -122,6 +124,7 @@ static void create_shared_memory(void) {
     pthread_condattr_destroy(&cattr);
     shm = mem;
     writelog("SHARED MEMORY CREATED");
+    DEBUG_PRINT("SHARED MEMORY SIZE %zu BYTES", size);
 }
 
 static void create_message_queue(void) {
@@ -205,7 +208,9 @@ static void create_processes(void) {
 
 static void log_pending(ring *r) {
     for (int i = 0; i < r->count; i++) {
-        writelog("TASK NOT EXECUTED => %s", r->item[(r->head + i) % q.size]);
+        char task[RECORD_SIZE];
+        describe_record(r->item[(r->head + i) % q.size], task, sizeof(task));
+        writelog("TASK NOT EXECUTED => %s", task);
     }
 }
 
@@ -258,11 +263,7 @@ int main(int argc, char *argv[]) {
     sigaddset(&set, SIGINT);
     sigaddset(&set, SIGTSTP);
     pthread_sigmask(SIG_BLOCK, &set, NULL);
-    signal(SIGHUP, SIG_IGN);
-    signal(SIGQUIT, SIG_IGN);
-    signal(SIGUSR1, SIG_IGN);
-    signal(SIGUSR2, SIG_IGN);
-    signal(SIGPIPE, SIG_IGN);
+    ignore_unspecified_signals();
 
     writelog("HOME_IOT SIMULATOR STARTING");
     read_config(argv[1]);

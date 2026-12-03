@@ -63,7 +63,7 @@ int main(int argc, char *argv[]) {
     sa.sa_handler = sigstp_handler_sensor;
     sa.sa_flags = SA_RESTART;
     sigaction(SIGTSTP, &sa, NULL);
-    signal(SIGPIPE, SIG_IGN); //a falha de escrita é tratada pelo valor de retorno
+    ignore_unspecified_signals(); //inclui SIGPIPE: a falha de escrita vem no retorno
 
     int fd = open("SENSOR_PIPE", O_WRONLY | O_NONBLOCK); //falha se o sistema não estiver a correr
     if (fd == -1) {
@@ -88,6 +88,9 @@ int main(int argc, char *argv[]) {
             break;
         }
         printf("Value: %d\n", valor);
+#ifdef DEBUG
+        printf("DEBUG: SENT %s\n", info);
+#endif
         messages_sent++;
 
         unsigned left = (unsigned) segundos;

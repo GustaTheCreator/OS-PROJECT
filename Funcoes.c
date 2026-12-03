@@ -43,20 +43,38 @@ void errorlog(const char *msg) {
 
 //------------------------------------------------------------------- WORKER
 
-//resposta a uma consola através da message queue
-//ponytail: msgsnd bloqueante; uma consola morta a meio de uma lista enorme
-//prende o worker. Se importar: IPC_NOWAIT + verificação de que a consola existe.
-static void reply(int console_id, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void reply(int console_id, const char *fmt, ...) {
+static volatile sig_atomic_t reply_expired;
+
+static void handle_reply_timeout(int signum) {
+    (void) signum;
+    reply_expired = 1;
+}
+
+//resposta a uma consola através da message queue; se a fila ficar cheia durante
+//REPLY_TIMEOUT segundos, a consola deixou de ler: as suas mensagens são removidas
+static bool reply(int console_id, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static bool reply(int console_id, const char *fmt, ...) {
     msgtext resposta;
     resposta.mtype = console_id;
     va_list args;
     va_start(args, fmt);
     vsnprintf(resposta.mtext, sizeof(resposta.mtext), fmt, args);
     va_end(args);
-    if (msgsnd(msgid, &resposta, sizeof(resposta.mtext), 0) == -1) {
-        errorlog("SENDING REPLY TO USER CONSOLE");
+
+    reply_expired = 0;
+    alarm(REPLY_TIMEOUT);
+    int result;
+    do {
+        result = msgsnd(msgid, &resposta, sizeof(resposta.mtext), 0);
+    } while (result == -1 && errno == EINTR && !reply_expired);
+    alarm(0);
+    if (result == -1) {
+        writelog("ERROR: USER CONSOLE %d IS NOT RECEIVING, REPLY DISCARDED", console_id);
+        msgtext old;
+        while (msgrcv(msgid, &old, sizeof(old.mtext), console_id, IPC_NOWAIT) != -1);
+        return false;
     }
+    return true;
 }
 
 //copia uma zona da memória partilhada para responder sem segurar o mutex
@@ -76,10 +94,10 @@ static void *snapshot(const void *src, const int *count, size_t item, int *n) {
 static void cmd_stats(int console_id) {
     int n;
     sensor_value *keys = snapshot(shm->keys, &shm->n_keys, sizeof(sensor_value), &n);
-    reply(console_id, "Key Last Min Max Avg Count");
-    for (int i = 0; i < n; i++) {
-        reply(console_id, "%s %d %d %d %.2f %d", keys[i].chave, keys[i].last,
-              keys[i].min, keys[i].max, keys[i].avg, keys[i].n_values);
+    bool ok = reply(console_id, "Key Last Min Max Avg Count");
+    for (int i = 0; ok && i < n; i++) {
+        ok = reply(console_id, "%s %d %d %d %.2f %d", keys[i].chave, keys[i].last,
+                   keys[i].min, keys[i].max, keys[i].avg, keys[i].n_values);
     }
     free(keys);
 }
@@ -87,9 +105,9 @@ static void cmd_stats(int console_id) {
 static void cmd_sensors(int console_id) {
     int n;
     char (*ids)[NAME_SIZE] = snapshot(shm->sensor_ids, &shm->n_sensors, NAME_SIZE, &n);
-    reply(console_id, "ID");
-    for (int i = 0; i < n; i++) {
-        reply(console_id, "%s", ids[i]);
+    bool ok = reply(console_id, "ID");
+    for (int i = 0; ok && i < n; i++) {
+        ok = reply(console_id, "%s", ids[i]);
     }
     free(ids);
 }
@@ -97,10 +115,10 @@ static void cmd_sensors(int console_id) {
 static void cmd_list_alerts(int console_id) {
     int n;
     alert_struct *alerts = snapshot(shm->alerts, &shm->n_alerts, sizeof(alert_struct), &n);
-    reply(console_id, "ID Key MIN MAX");
-    for (int i = 0; i < n; i++) {
-        reply(console_id, "%s %s %d %d", alerts[i].alert_id, alerts[i].chave,
-              alerts[i].min, alerts[i].max);
+    bool ok = reply(console_id, "ID Key MIN MAX");
+    for (int i = 0; ok && i < n; i++) {
+        ok = reply(console_id, "%s %s %d %d", alerts[i].alert_id, alerts[i].chave,
+                   alerts[i].min, alerts[i].max);
     }
     free(alerts);
 }
@@ -109,6 +127,7 @@ static void cmd_reset(int console_id) {
     pthread_mutex_lock(&shm->shm_mutex);
     shm->n_keys = 0;
     shm->n_sensors = 0;
+    pthread_cond_broadcast(&shm->shm_cond_checked); //as chaves por verificar desapareceram
     pthread_mutex_unlock(&shm->shm_mutex);
     reply(console_id, "OK");
 }
@@ -189,11 +208,22 @@ static bool process_command(const char *msg) {
     return true;
 }
 
-//atualiza as estatísticas de uma chave (chamar com shm_mutex bloqueado)
-static void update_key(const char *chave, int value) {
+//devolve o índice da chave ou n_keys (chamar com shm_mutex bloqueado)
+static int find_key(const char *chave) {
     int i = 0;
     while (i < shm->n_keys && strcmp(shm->keys[i].chave, chave) != 0) {
         i++;
+    }
+    return i;
+}
+
+//atualiza as estatísticas de uma chave (chamar com shm_mutex bloqueado)
+static void update_key(const char *chave, int value) {
+    //só substitui um valor depois de o Alerts Watcher o verificar: nenhum alerta se perde
+    int i = find_key(chave);
+    while (i < shm->n_keys && shm->keys[i].pending) {
+        pthread_cond_wait(&shm->shm_cond_checked, &shm->shm_mutex);
+        i = find_key(chave);
     }
     if (i == shm->n_keys) {
         if (shm->n_keys >= c.max_keys) {
@@ -215,15 +245,6 @@ static void update_key(const char *chave, int value) {
     }
     k->n_values++;
     k->avg += (value - k->avg) / k->n_values;
-
-    //ponytail: vários valores por verificar são resumidos em mínimo/máximo; nenhuma
-    //saída do intervalo se perde, mas podem gerar um só alerta. Fila se precisar de um por valor.
-    if (!k->pending || value < k->pending_min) {
-        k->pending_min = value;
-    }
-    if (!k->pending || value > k->pending_max) {
-        k->pending_max = value;
-    }
     k->pending = 1;
     pthread_cond_signal(&shm->shm_cond_alert);
 }
@@ -256,16 +277,22 @@ static bool process_sensor(const char *msg) {
 }
 
 void worker_func(worker_struct *worker) {
-    char msg[RECORD_SIZE];
+    char msg[RECORD_SIZE], task[RECORD_SIZE];
+    //sem SA_RESTART, para o alarme interromper um msgsnd bloqueado
+    struct sigaction sa = {0};
+    sigemptyset(&sa.sa_mask);
+    sa.sa_handler = handle_reply_timeout;
+    sigaction(SIGALRM, &sa, NULL);
     writelog("WORKER %d READY", worker->id);
     //o EOF do pipe indica o fim do sistema
     while (read_record(worker->readfd, msg)) {
         bool ok = strncmp(msg, "USER_CONSOLE#", 13) == 0 ? process_command(msg)
                                                          : process_sensor(msg);
+        describe_record(msg, task, sizeof(task));
         if (ok) {
-            writelog("WORKER %d: %s PROCESSING COMPLETED", worker->id, msg);
+            writelog("WORKER%d: %s PROCESSING COMPLETED", worker->id, task);
         } else {
-            writelog("WORKER %d: WRONG COMMAND => %s", worker->id, msg);
+            writelog("WORKER%d: WRONG COMMAND => %s", worker->id, msg);
         }
         pthread_mutex_lock(&shm->shm_mutex_worker);
         worker->status = 0;
@@ -283,7 +310,7 @@ static void check_alerts(const sensor_value *k) {
     for (int i = 0; i < shm->n_alerts; i++) {
         const alert_struct *a = &shm->alerts[i];
         if (strcmp(a->chave, k->chave) != 0 ||
-            (k->pending_min >= a->min && k->pending_max <= a->max)) {
+            (k->last >= a->min && k->last <= a->max)) {
             continue;
         }
         msgtext alerta;
@@ -315,7 +342,9 @@ void alertswatcher(void) {
                 found = true;
             }
         }
-        if (!found) {
+        if (found) {
+            pthread_cond_broadcast(&shm->shm_cond_checked);
+        } else {
             if (shm->closing) {
                 break;
             }
@@ -359,6 +388,7 @@ void *ConsoleReader(void *arg) {
     (void) arg;
     char record[RECORD_SIZE];
     while (read_record(fdConsole, record)) {
+        DEBUG_PRINT("CONSOLE READER RECEIVED %s", record);
         pthread_mutex_lock(&q.mutex);
         pthread_cleanup_push(unlock_mutex, &q.mutex);
         while (queue_full()) {
@@ -376,6 +406,7 @@ void *SensorReader(void *arg) {
     (void) arg;
     char record[RECORD_SIZE];
     while (read_record(fdSensor, record)) {
+        DEBUG_PRINT("SENSOR READER RECEIVED %s", record);
         pthread_mutex_lock(&q.mutex);
         bool full = queue_full();
         if (!full) {
@@ -404,7 +435,9 @@ static void send_to_worker(const char *record) {
         errorlog("NO FREE WORKER");
         return;
     }
-    writelog("DISPATCHER: %s SENT FOR PROCESSING ON WORKER %d", record, worker->id);
+    char task[RECORD_SIZE];
+    describe_record(record, task, sizeof(task));
+    writelog("DISPATCHER: %s SENT FOR PROCESSING ON WORKER %d", task, worker->id);
     writelog("WORKER %d BUSY", worker->id);
     if (write(worker->writefd, record, RECORD_SIZE) != RECORD_SIZE) {
         errorlog("WRITING TO WORKER PIPE");

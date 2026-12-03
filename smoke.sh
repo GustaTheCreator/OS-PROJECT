@@ -97,7 +97,7 @@ check "key limit enforced"       "grep -q 'MAX NUMBER OF KEYS' log.txt"
 check "sensor limit enforced"    "grep -q 'MAX NUMBER OF SENSORS' log.txt"
 check "unrun tasks logged"       "grep -q 'TASK NOT EXECUTED' log.txt"
 check "flood sensors stop"       "! pgrep -x sensor"
-kill ${flood[@]} 2>/dev/null
+kill -9 ${flood[@]} 2>/dev/null
 # alerts of a console that already exited must not silence the live ones
 rm -f log.txt
 printf '10
@@ -122,7 +122,59 @@ kill -INT $s1; wait $s1
 check "dead console does not block alerts" "grep -q 'ALERT LIVE (TEMP 0 TO 1) TRIGGERED' $out/c4"
 exec 5>&-; wait $c4
 kill -INT $manager; wait $manager
+# unspecified signals are ignored by every process
+rm -f log.txt
+printf '300\n2\n300\n300\n5\n' > "$out/config"   # queue large enough to lose no reading below
+./home_iot "$out/config" > /dev/null 2>&1 & manager=$!
+sleep 0.5
+mkfifo "$out/in5"
+./user_console 5 < "$out/in5" > "$out/c5" 2>&1 & c5=$!
+exec 6> "$out/in5"
+./sensor SENS1 1 TEMP 50 60 > /dev/null 2>&1 & s1=$!
+sleep 0.5
+targets="$manager $(pgrep -P $manager | tr '\n' ' ') $c5 $s1"
+for sig in HUP QUIT TERM USR1 USR2 ALRM; do kill -$sig $targets; done
+kill -TSTP $c5
+sleep 0.5
+check "unspecified signals ignored" "for p in $targets; do grep -Eq '^State:[[:space:]]+[RS]' /proc/\$p/status || exit 1; done"
+echo "add_alert AL1 TEMP 0 1" >&6; sleep 2
+check "log format matches spec"  "grep -q 'DISPATCHER: TEMP DATA (FROM SENS1 SENSOR) SENT FOR PROCESSING ON WORKER' log.txt && grep -q 'ADD ALERT AL1 (TEMP 0 TO 1) PROCESSING COMPLETED' log.txt"
+kill -INT $s1; wait $s1
+
+# a reply to a console that never reads must not stall the system
+for n in $(seq 1 130); do ./sensor S$((1000 + n)) 600 K$((1000 + n)) 1 9 > /dev/null 2>&1 & done
+# the STATS reply must be longer than the message queue (about 100 lines)
+for i in $(seq 1 60); do
+    [ "$(grep -c 'K1[0-9]* DATA .* PROCESSING COMPLETED' log.txt)" -ge 130 ] && break; sleep 0.5
+done
+pkill -INT -x sensor; sleep 1
+printf 'USER_CONSOLE#99#STATS' | dd of=CONSOLE_PIPE bs=160 conv=sync 2>/dev/null
+sleep 4
+echo "list_alerts" >&6; sleep 1
+check "dead console is dropped"  "grep -q 'CONSOLE 99 IS NOT RECEIVING' log.txt && grep -qx 'AL1 TEMP 0 1' $out/c5"
+kill -INT $manager
+( sleep 10; kill -9 $manager 2>/dev/null ) & watchdog=$!
+wait $manager; rc=$?
+kill $watchdog 2>/dev/null
+check "shutdown after dead console" "[ $rc -eq 0 ]"
+exec 6>&-; wait $c5
+
+# every out-of-range reading raises its alert, even at full speed
+rm -f log.txt
+printf '50\n4\n10\n10\n5\n' > "$out/config"
+./home_iot "$out/config" > /dev/null 2>&1 & manager=$!
+sleep 0.5
+printf 'USER_CONSOLE#7#ADD_ALERT#ALL#TEMP#0#1' | dd of=CONSOLE_PIPE bs=160 conv=sync 2>/dev/null
+sleep 0.5
+./sensor SENS1 0 TEMP 50 60 > /dev/null 2>&1 & s1=$!
+sleep 1
+kill -INT $s1; wait $s1; sleep 1
+kill -INT $manager; wait $manager
+processed=$(grep -c 'TEMP DATA (FROM SENS1 SENSOR) PROCESSING COMPLETED' log.txt)
+triggered=$(grep -c ' ALERT ALL (TEMP 0 TO 1) TRIGGERED' log.txt)
+check "one alert per reading"    "[ $processed -gt 0 ] && [ $processed -eq $triggered ]"
+
 check "no sanitizer reports"     "! grep -rqE 'runtime error|AddressSanitizer' $out log.txt"
-kill $c1 $c2 2>/dev/null
+kill -9 $c1 $c2 2>/dev/null
 [ $fail -eq 0 ] || { echo "--- logs in $out"; tail -n 30 "$out/c1" "$out/c2" log.txt; }
 exit $fail

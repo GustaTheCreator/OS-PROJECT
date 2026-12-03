@@ -25,6 +25,8 @@
 #include <errno.h>
 #include <sys/msg.h>
 
+#define DEBUG //remove this line to remove debug messages
+
 #define MAX 32
 #define MIN 3
 #define NAME_SIZE (MAX + 1)
@@ -33,6 +35,8 @@
 #define MSG_SIZE 160
 #define MSG_KEY_PATH "/tmp"
 #define MSG_KEY_ID 'a'
+//segundos até desistir de uma consola que deixou de ler as respostas
+#define REPLY_TIMEOUT 2
 
 //structs for message queues
 typedef struct msgtext {
@@ -55,10 +59,7 @@ typedef struct Sensor_Value {
     int max;
     int min;
     int n_values;
-    //valores ainda não verificados pelo Alerts Watcher
-    int pending;
-    int pending_min;
-    int pending_max;
+    int pending; //último valor ainda não verificado pelo Alerts Watcher
 } sensor_value;
 
 typedef struct Alert {
@@ -82,7 +83,8 @@ typedef struct shared_memory {
     pthread_mutex_t mutex_log;
     pthread_mutex_t shm_mutex;        //keys, sensores e alertas
     pthread_mutex_t shm_mutex_worker; //estado dos workers
-    pthread_cond_t shm_cond_alert;
+    pthread_cond_t shm_cond_alert;    //há um valor por verificar
+    pthread_cond_t shm_cond_checked;  //o Alerts Watcher já verificou
     sem_t free_workers;
     int closing;
     int n_alerts;
@@ -126,6 +128,40 @@ void alertswatcher(void);
 void *ConsoleReader(void *arg);
 void *Dispatcher(void *arg);
 void *SensorReader(void *arg);
+
+#ifdef DEBUG
+#define DEBUG_PRINT(...) writelog("DEBUG: " __VA_ARGS__)
+#else
+#define DEBUG_PRINT(...) ((void) 0)
+#endif
+
+//os sinais que o enunciado não especifica não podem interromper os processos
+//(SIGCHLD fica de fora: ignorá-lo impediria o waitpid)
+static inline void ignore_unspecified_signals(void) {
+    const int signals[] = {SIGHUP, SIGQUIT, SIGTERM, SIGUSR1, SIGUSR2, SIGALRM, SIGPIPE};
+    for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+        signal(signals[i], SIG_IGN);
+    }
+}
+
+//descrição legível de um registo da INTERNAL_QUEUE, para o log
+static inline void describe_record(const char *msg, char *out, size_t size) {
+    char a[NAME_SIZE], b[NAME_SIZE], command[16];
+    int console_id, x, y;
+    if (sscanf(msg, "USER_CONSOLE#%d#%15[^#]", &console_id, command) == 2) {
+        if (sscanf(msg, "USER_CONSOLE#%*d#ADD_ALERT#%32[^#]#%32[^#]#%d#%d", a, b, &x, &y) == 4) {
+            snprintf(out, size, "ADD ALERT %s (%s %d TO %d)", a, b, x, y);
+        } else if (sscanf(msg, "USER_CONSOLE#%*d#REMOVE_ALERT#%32[^#]", a) == 1) {
+            snprintf(out, size, "REMOVE ALERT %s", a);
+        } else {
+            snprintf(out, size, "%s (FROM USER CONSOLE %d)", command, console_id);
+        }
+    } else if (sscanf(msg, "%32[^#]#%32[^#]#%d", a, b, &x) == 3) {
+        snprintf(out, size, "%s DATA (FROM %s SENSOR)", b, a);
+    } else {
+        snprintf(out, size, "%s", msg);
+    }
+}
 
 //converte uma string inteira para int; false se não for um inteiro válido
 static inline bool parse_int(const char *s, int *out) {

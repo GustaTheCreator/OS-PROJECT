@@ -89,7 +89,8 @@ int main(int argc, char *argv[]) {
         exit(1);
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
-    signal(SIGPIPE, SIG_IGN);
+    ignore_unspecified_signals();
+    signal(SIGTSTP, SIG_IGN);
 
     int fd = open("CONSOLE_PIPE", O_WRONLY | O_NONBLOCK); //falha se o sistema não estiver a correr
     if (fd == -1) {
@@ -144,6 +145,9 @@ int main(int argc, char *argv[]) {
             printf("INVALID COMMAND\n");
             continue;
         }
+#ifdef DEBUG
+        printf("DEBUG: SENDING %s\n", info);
+#endif
         if (write(fd, info, sizeof(info)) != (ssize_t) sizeof(info)) {
             printf("ERROR WRITING TO CONSOLE_PIPE\n");
             status = 1;
